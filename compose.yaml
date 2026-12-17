@@ -1,0 +1,39 @@
+name: smart-schedule
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: college
+      POSTGRES_DB: college
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run ./start.sh first}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "college", "-d", "college"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Run ./start.sh first}
+      DATABASE_URL: host=db port=5432 dbname=college user=college password=${DB_PASSWORD} sslmode=disable
+      ADDR: 0.0.0.0:8080
+      TZ: Europe/Moscow
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8081}:8080"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+volumes:
+  pgdata:

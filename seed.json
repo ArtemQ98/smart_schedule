@@ -1,0 +1,159 @@
+{
+  "vor": {
+    "Kind": "teachers",
+    "Name": "Воробина А.Р.",
+    "Category": "Университет",
+    "Slots": "0-0,0-1,0-2,0-3,0-4,1-0,1-1,1-2,1-3,1-4,2-0,2-1,2-2,2-3,2-4,3-0,3-1,3-2,3-3,3-4,4-0,4-1,4-2,4-3,4-4"
+  },
+  "nik": {
+    "Kind": "teachers",
+    "Name": "Никишина Е.Э.",
+    "Category": "Штатный",
+    "Slots": ""
+  },
+  "aty": {
+    "Kind": "teachers",
+    "Name": "Атянин Д.А.",
+    "Category": "Университет",
+    "Slots": "0-0,0-1,0-2,1-0,1-1,2-1,2-2,2-3,3-0,3-1,3-2,4-2,4-3"
+  },
+  "mil": {
+    "Kind": "teachers",
+    "Name": "Миляева И.В.",
+    "Category": "Штатный",
+    "Slots": ""
+  },
+  "gil": {
+    "Kind": "teachers",
+    "Name": "Гилёва П.Г.",
+    "Category": "Штатный",
+    "Slots": ""
+  },
+  "bog": {
+    "Kind": "teachers",
+    "Name": "Богайцева С.С.",
+    "Category": "Штатный",
+    "Slots": ""
+  },
+  "syc": {
+    "Kind": "teachers",
+    "Name": "Сычев Н.М.",
+    "Category": "Штатный",
+    "Slots": ""
+  },
+  "s1": {
+    "Kind": "subjects",
+    "Name": "Внедрение и поддержка компьютерных систем",
+    "Teacher": "vor",
+    "Hours": 72,
+    "Weekly": 2,
+    "Mode": "Одиночное",
+    "PE": false
+  },
+  "s2": {
+    "Kind": "subjects",
+    "Name": "Иностранный язык в профессиональной деятельности",
+    "Teacher": "nik",
+    "Hours": 72,
+    "Weekly": 2,
+    "Mode": "Одиночное",
+    "PE": false
+  },
+  "s3": {
+    "Kind": "subjects",
+    "Name": "Инструментальные средства разработки программного обеспечения",
+    "Teacher": "aty",
+    "Hours": 108,
+    "Weekly": 3,
+    "Mode": "Одиночное",
+    "PE": false
+  },
+  "s4": {
+    "Kind": "subjects",
+    "Name": "Математическое моделирование",
+    "Teacher": "mil",
+    "Hours": 72,
+    "Weekly": 2,
+    "Mode": "Одиночное",
+    "PE": false
+  },
+  "s5": {
+    "Kind": "subjects",
+    "Name": "Обеспечение качества функционирования компьютерных систем",
+    "Teacher": "vor",
+    "Hours": 72,
+    "Weekly": 2,
+    "Mode": "Одиночное",
+    "PE": false
+  },
+  "s6": {
+    "Kind": "subjects",
+    "Name": "Поддержка и тестирование программных модулей",
+    "Teacher": "aty",
+    "Hours": 72,
+    "Weekly": 2,
+    "Mode": "Одиночное",
+    "PE": false
+  },
+  "s7": {
+    "Kind": "subjects",
+    "Name": "Правовое обеспечение профессиональной деятельности",
+    "Teacher": "gil",
+    "Hours": 36,
+    "Weekly": 1,
+    "Mode": "Одиночное",
+    "PE": false
+  },
+  "s8": {
+    "Kind": "subjects",
+    "Name": "Психология общения",
+    "Teacher": "bog",
+    "Hours": 36,
+    "Weekly": 1,
+    "Mode": "Одиночное",
+    "PE": false
+  },
+  "s9": {
+    "Kind": "subjects",
+    "Name": "Разработка мобильных приложений",
+    "Teacher": "aty",
+    "Hours": 72,
+    "Weekly": 2,
+    "Mode": "Одиночное",
+    "PE": false
+  },
+  "s10": {
+    "Kind": "subjects",
+    "Name": "Физическая культура",
+    "Teacher": "syc",
+    "Hours": 72,
+    "Weekly": 2,
+    "Mode": "Одиночное",
+    "PE": true
+  },
+  "bell1": {
+    "Kind": "bells",
+    "Name": "08:30–10:10",
+    "Number": 1
+  },
+  "bell2": {
+    "Kind": "bells",
+    "Name": "10:20–12:00",
+    "Number": 2
+  },
+  "bell3": {
+    "Kind": "bells",
+    "Name": "12:20–14:00",
+    "Number": 3
+  },
+  "bell4": {
+    "Kind": "bells",
+    "Name": "14:10–15:50",
+    "Number": 4
+  },
+  "bell5": {
+    "Kind": "bells",
+    "Name": "16:00–17:40",
+    "Number": 5
+  }
+}
