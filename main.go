@@ -85,6 +85,18 @@ func password(p string) string {
 	must(e)
 	return string(h)
 }
+
+//go:embed demo.json
+var demoSnapshot string
+
+func initDemo(t *sql.Tx) {
+	exec(t, "insert into accounts(login,hash,role) values('demo',$1,'office')", password(os.Getenv("DEMO_PASSWORD")))
+	exec(t, `insert into catalog select key,value->>'Kind',value from jsonb_each($1::jsonb->'catalog')`, demoSnapshot)
+	exec(t, `insert into schedules select key::date,value from jsonb_each($1::jsonb->'schedules')`, demoSnapshot)
+	exec(t, `insert into confirmed(id,week,lesson,created) select * from jsonb_to_recordset($1::jsonb->'confirmed') as r(id text,week date,lesson jsonb,created timestamptz)`, demoSnapshot)
+	exec(t, `insert into occupied select * from jsonb_populate_recordset(null::occupied,$1::jsonb->'occupied')`, demoSnapshot)
+}
+
 func initDB() {
 	t, e := db.Begin()
 	must(e)
@@ -95,10 +107,14 @@ func initDB() {
 	if n == 0 {
 		exec(t, "insert into revision values(1,1)")
 		exec(t, "insert into accounts(login,hash,role) values('admin',$1,'admin')", password(os.Getenv("ADMIN_PASSWORD")))
-		var rows map[string]Row
-		must(json.Unmarshal(seed, &rows))
-		for k, v := range rows {
-			exec(t, "insert into catalog values($1,$2,$3)", k, v.Kind, encode(v))
+		if os.Getenv("LOAD_DEMO") == "yes" {
+			initDemo(t)
+		} else {
+			var rows map[string]Row
+			must(json.Unmarshal(seed, &rows))
+			for k, v := range rows {
+				exec(t, "insert into catalog values($1,$2,$3)", k, v.Kind, encode(v))
+			}
 		}
 	}
 	must(t.Commit())

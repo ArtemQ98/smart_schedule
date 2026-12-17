@@ -64,6 +64,7 @@ func TestStreams(t *testing.T) {
 	}
 }
 func TestDatabase(t *testing.T) {
+	t.Setenv("LOAD_DEMO", "no")
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("set TEST_DATABASE_URL")
@@ -234,5 +235,28 @@ func TestCollege(t *testing.T) {
 	ls := s.newEngine(mondayTest, false).generate(nil, nil)
 	if len(ls) != 190 {
 		t.Fatal(len(ls))
+	}
+}
+
+func TestDemoSnapshot(t *testing.T) {
+	var snap struct {
+		Catalog   map[string]Row
+		Schedules map[string]Week
+		Confirmed []struct{ Lesson Lesson }
+	}
+	must(json.Unmarshal([]byte(demoSnapshot), &snap))
+	s := State{Rows: snap.Catalog, Weeks: snap.Schedules, Done: map[string]Lesson{}}
+	for _, item := range snap.Confirmed {
+		s.Done[item.Lesson.ID] = item.Lesson
+	}
+	n := 0
+	for k, r := range s.Rows {
+		s.validateRow(k, r)
+		if r.Kind == "groups" {
+			n++
+		}
+	}
+	if n != 20 || len(s.Done) != 26 || len(s.Weeks["2026-12-14"].Draft) == 0 {
+		t.Fatal("incomplete demo")
 	}
 }

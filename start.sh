@@ -8,7 +8,7 @@ fi
 if [[ ! -e .env ]]; then
   random_hex() { od -An -N24 -tx1 /dev/urandom | tr -d '[:space:]'; }
   ( set -C
-    printf 'DB_PASSWORD=%s\nADMIN_PASSWORD=%s\nBIND_ADDRESS=127.0.0.1\nAPP_PORT=8081\n' "$(random_hex)" "$(random_hex)" > .env
+    printf 'DB_PASSWORD=%s\nADMIN_PASSWORD=%s\nDEMO_PASSWORD=%s\nLOAD_DEMO=%s\nBIND_ADDRESS=127.0.0.1\nAPP_PORT=8081\n' "$(random_hex)" "$(random_hex)" "$(random_hex)" "${LOAD_DEMO:-yes}" > .env
   )
 fi
 docker compose up -d --wait db
@@ -29,6 +29,9 @@ if [[ "$initialized" == f ]]; then
     echo "Перенос в пустую базу Docker из $dump"
     db_command pg_restore --no-owner --no-acl --single-transaction --exit-on-error -U college -d college < "$dump"
   else
+    if grep -qx 'LOAD_DEMO=yes' .env; then
+      echo 'Демонстрация: логин demo, пароль в DEMO_PASSWORD файла .env. Неделя с 14 декабря 2026 года.'
+    fi
     echo 'Новая база. Вход под admin, начальный пароль в ADMIN_PASSWORD файла .env.'
   fi
 fi

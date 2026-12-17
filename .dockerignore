@@ -11,4 +11,5 @@
 !*.go
 !*schema.sql
 !seed.json
+!demo.json
 *_test.go

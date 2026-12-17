@@ -68,6 +68,7 @@ function Main() {
     [filter, show] = useState(""),
     [api, context] = message.useMessage();
   async function send(a = {}, w = week) {
+    if (a.Action === "login" && a.Login === "demo") w = "2026-12-14";
     wait(true);
     try {
       const res = await fetch("/api", {

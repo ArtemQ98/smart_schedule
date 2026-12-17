@@ -21,6 +21,8 @@ services:
       db:
         condition: service_healthy
     environment:
+      LOAD_DEMO: ${LOAD_DEMO:-no}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Run ./start.sh first}
       DATABASE_URL: host=db port=5432 dbname=college user=college password=${DB_PASSWORD} sslmode=disable
       ADDR: 0.0.0.0:8080
