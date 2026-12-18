@@ -1,4 +1,5 @@
 import DaySheet, { makeSheet, csvRows } from "./DaySheet";
+import Training from "./Training";
 import React, { useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Confirm, Select, Dialog, Records } from "./controls";
 import logo from "./college.png";
@@ -950,7 +951,17 @@ export default function App() {
         </header>
         {context}
         <div inert={busy} aria-busy={busy}>
-          {["schedule", "journal"].includes(page) ? schedule() : catalog()}
+          {page === "training" ? (
+            <Training
+              key={data.Login}
+              account={data.Login}
+              onOpenSection={choose}
+            />
+          ) : ["schedule", "journal"].includes(page) ? (
+            schedule()
+          ) : (
+            catalog()
+          )}
         </div>
       </main>
       {model && (
