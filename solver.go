@@ -2,31 +2,39 @@ package main
 
 import (
 	"fmt"
+	"math/bits"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 )
 
+const preferredEnd = "15:50"
+
 type demand struct{ k, f string }
 type engine struct {
 	State
-	week     string
-	sat      bool
-	days     [6]string
-	rows     map[string][]string
-	left     map[demand]int
-	taken    map[string]bool
-	daily    map[string]int
-	count    map[demand]int
-	lessons  []Lesson
-	deadline time.Time
-	reserved map[demand]int
-	cache    map[demand][]choice
+	week       string
+	sat        bool
+	days       [6]string
+	rows       map[string][]string
+	left       map[demand]int
+	taken      map[string]bool
+	daily      map[string]int
+	count      map[demand]int
+	lessons    []Lesson
+	deadline   time.Time
+	expired    bool
+	earlyOnly  bool
+	lateSlots  [6]bool
+	required   map[string][5]bool
+	strictDays bool
+	reserved   map[demand]int
+	cache      map[demand][]choice
 }
 
 func (s State) newEngine(w string, sat bool) *engine {
-	e := &engine{State: s, week: w, sat: sat, rows: map[string][]string{}, left: map[demand]int{}, taken: map[string]bool{}, daily: map[string]int{}, count: map[demand]int{}, deadline: time.Now().Add(6 * time.Second)}
+	e := &engine{State: s, week: w, sat: sat, rows: map[string][]string{}, left: map[demand]int{}, taken: map[string]bool{}, daily: map[string]int{}, count: map[demand]int{}}
 	e.reserved = map[demand]int{}
 	e.cache = map[demand][]choice{}
 	// A draft and the active version of the same week describe alternatives.
@@ -63,6 +71,12 @@ func (s State) newEngine(w string, sat bool) *engine {
 	}
 	for _, keys := range e.rows {
 		sort.Strings(keys)
+	}
+	for _, k := range e.rows["bells"] {
+		x := e.Rows[k]
+		if _, end, ok := bell(x); ok {
+			e.lateSlots[x.Number] = end > preferredEnd
+		}
 	}
 	return e
 }
@@ -282,6 +296,44 @@ func (e *engine) minimum(groups []string) string {
 	return ""
 }
 
+// Calendar closures and days outside a group's active term are not учебные дни.
+func (e *engine) teachingDays(groups []string) map[string][5]bool {
+	out := map[string][5]bool{}
+	for _, k := range e.rows["plans"] {
+		p := e.Rows[k]
+		if e.Rows[p.Group].Archived || e.Rows[p.Term].Archived || len(groups) > 0 && !slices.Contains(groups, p.Group) {
+			continue
+		}
+		days := out[p.Group]
+		for d := range days {
+			days[d] = days[d] || e.open(p, e.days[d])
+		}
+		out[p.Group] = days
+	}
+	return out
+}
+
+func (e *engine) weekdayProblem(required map[string][5]bool) string {
+	for _, g := range e.rows["groups"] {
+		for d, open := range required[g] {
+			if open && e.daily[e.days[d]+g] < 2 {
+				return fmt.Sprintf("%s · %s: нужно минимум две пары в учебный день", e.Rows[g].Name, e.days[d])
+			}
+		}
+	}
+	return ""
+}
+
+func (e *engine) remainingForWeekdays(g string, days [5]bool) int {
+	n := 0
+	for d, open := range days {
+		if open {
+			n += max(0, 2-e.daily[e.days[d]+g])
+		}
+	}
+	return n
+}
+
 type choice struct {
 	Lesson
 	score int
@@ -314,6 +366,9 @@ func (e *engine) options(a demand) []choice {
 						break
 					}
 					score := n
+					if e.lateSlots[n] {
+						score += 1000
+					}
 					for _, k := range l.plans() {
 						p := e.Rows[k]
 						v := e.daily[e.days[d]+p.Group]
@@ -343,6 +398,9 @@ func (e *engine) options(a demand) []choice {
 // Cache candidates against immutable bookings. Each branch rechecks only
 // mutable occupancy, daily limits and remaining demand.
 func (e *engine) possible(l Lesson) bool {
+	if e.earlyOnly && e.lateSlots[l.Slot] {
+		return false
+	}
 	if l.Peer != "" && e.left[demand{l.Peer, flow}] < 1 {
 		return false
 	}
@@ -360,14 +418,26 @@ func (e *engine) possible(l Lesson) bool {
 	return true
 }
 func (e *engine) search(groups []string) bool {
+	if time.Now().After(e.deadline) {
+		e.expired = true
+		return false
+	}
+	if e.strictDays {
+		remaining := map[string]int{}
+		for a, n := range e.left {
+			remaining[e.Rows[a.k].Group] += n
+		}
+		for g, days := range e.required {
+			if remaining[g] < e.remainingForWeekdays(g, days) {
+				return false
+			}
+		}
+	}
 	var best []choice
 	bestN := 1
 	for a, n := range e.left {
 		if n <= 0 {
 			continue
-		}
-		if time.Now().After(e.deadline) {
-			panic("Лимит поиска исчерпан. Попробуйте частичный расчёт или измените ограничения.")
 		}
 		count := 0
 		for _, c := range e.cache[a] {
@@ -396,6 +466,9 @@ func (e *engine) search(groups []string) bool {
 			p := e.Rows[k]
 			n := e.daily[e.days[c.Day]+p.Group]
 			best[i].score -= []int{0, 40, 20, 10}[n]
+			if e.strictDays && c.Day < 5 && e.required[p.Group][c.Day] && n < 2 {
+				best[i].score -= 150
+			}
 			if e.taken[slot(c.Day, c.Slot-1)+p.Teacher] || e.taken[slot(c.Day, c.Slot+1)+p.Teacher] {
 				best[i].score -= 2
 			}
@@ -403,7 +476,7 @@ func (e *engine) search(groups []string) bool {
 	}
 	sort.SliceStable(best, func(i, j int) bool { return best[i].score < best[j].score })
 	if best == nil {
-		return e.minimum(groups) == ""
+		return e.minimum(groups) == "" && (!e.strictDays || e.weekdayProblem(e.required) == "")
 	}
 	for _, c := range best {
 		l := c.Lesson
@@ -417,6 +490,9 @@ func (e *engine) search(groups []string) bool {
 		e.mark(l, -1)
 		for _, k := range l.plans() {
 			e.left[demand{k, l.Format}]++
+		}
+		if e.expired {
+			return false
 		}
 	}
 	return false
@@ -440,11 +516,16 @@ func (e *engine) generate(base []Lesson, groups []string) []Lesson {
 			total += e.left[a]
 		}
 	}
-	check(total > 0 || len(e.lessons) > 0, "Нет нагрузки. Проверьте семестр, календарь и часы.")
+	e.required = e.teachingDays(groups)
 	loads := map[string]int{}
 	for a, n := range e.left {
 		loads[e.Rows[a.k].Group] += n
 	}
+	for _, g := range e.rows["groups"] {
+		n := e.remainingForWeekdays(g, e.required[g])
+		check(loads[g] >= n, fmt.Sprintf("%s: на неделю осталось %d пар, а для заполнения всех учебных дней нужно ещё минимум %d. Проверьте часы и недельную нагрузку.", e.Rows[g].Name, loads[g], n))
+	}
+	check(total > 0 || len(e.lessons) > 0, "Нет нагрузки. Проверьте семестр, календарь и часы.")
 	for g, n := range loads {
 		capacity := 0
 		for i, d := range e.days {
@@ -472,11 +553,187 @@ func (e *engine) generate(base []Lesson, groups []string) []Lesson {
 		e.cache[a] = e.options(a)
 		check(len(e.cache[a]) > 0, label+": нет вариантов. Проверьте доступность, состав потока и аудитории.")
 	}
-	check(e.search(groups), fmt.Sprintf("Не удалось разместить нагрузку (%d пар групп). Проверьте доступность, аудитории, потоки и дневные лимиты.", total))
+	// An upper bound from distinct group slots catches unavailable days
+	// before search. This is diagnostic only; search checks all collisions.
+	slots := map[string][5]uint8{}
+	for _, choices := range e.cache {
+		for _, c := range choices {
+			if c.Day >= 5 {
+				continue
+			}
+			for _, k := range c.plans() {
+				g := e.Rows[k].Group
+				days := slots[g]
+				days[c.Day] |= 1 << (c.Slot - 1)
+				slots[g] = days
+			}
+		}
+	}
+	for _, g := range e.rows["groups"] {
+		for d, open := range e.required[g] {
+			if open {
+				n := bits.OnesCount8(slots[g][d]) + e.daily[e.days[d]+g]
+				check(n >= 2, fmt.Sprintf("%s · %s: меньше двух допустимых слотов. Проверьте доступность преподавателей, подходящие аудитории и звонки.", e.Rows[g].Name, e.days[d]))
+			}
+		}
+	}
+	// A low slot score alone doesn't prevent a late lesson from being used
+	// to complete a partially filled day. Try a complete early schedule
+	// first, preserving immutable lessons, and give the fallback its own budget.
+	earlyPossible, hasLate := true, false
+	for _, choices := range e.cache {
+		early := false
+		for _, c := range choices {
+			if e.lateSlots[c.Slot] {
+				hasLate = true
+			} else {
+				early = true
+			}
+		}
+		earlyPossible = earlyPossible && early
+	}
+	attempt := func(early bool, budget time.Duration) bool {
+		e.earlyOnly, e.expired = early, false
+		e.deadline = time.Now().Add(budget)
+		return e.search(groups)
+	}
+	locked := len(e.lessons)
+	found := false
+	if earlyPossible && hasLate {
+		found = attempt(true, 1500*time.Millisecond)
+	}
+	if !found {
+		found = attempt(false, 6*time.Second)
+		check(!e.expired, "Лимит поиска исчерпан. Попробуйте частичный расчёт или измените ограничения.")
+	}
+	check(found, fmt.Sprintf("Не удалось разместить нагрузку (%d пар групп). Проверьте доступность, аудитории, потоки и дневные лимиты.", total))
+	e.improveFriday(locked, groups)
+	e.fillWeekdays(locked, groups)
+	if why := e.weekdayProblem(e.required); why != "" {
+		// Local rearrangement did not suffice. Re-run the search with hard
+		// weekdays; failed searches restore all locked bookings and demand.
+		for len(e.lessons) > locked {
+			l := e.lessons[len(e.lessons)-1]
+			e.mark(l, -1)
+			for _, k := range l.plans() {
+				e.left[demand{k, l.Format}]++
+			}
+		}
+		e.strictDays = true
+		found = earlyPossible && attempt(true, 1500*time.Millisecond)
+		if !found {
+			found = attempt(false, 6*time.Second)
+		}
+		if e.expired {
+			panic("Не удалось проверить все учебные дни за отведённое время. " + why + ". Черновик не изменён.")
+		}
+		check(found, "Не удаётся заполнить все учебные дни. "+why+". Проверьте нагрузку, доступность преподавателей и аудитории.")
+		e.improveFriday(locked, groups)
+	}
+	check(e.weekdayProblem(e.required) == "", e.weekdayProblem(e.required))
 	for i := range e.lessons {
 		if e.lessons[i].ID == "" {
 			e.lessons[i].ID = id()
 		}
 	}
 	return e.lessons
+}
+
+// Place two or three lessons into a day as a batch, so neither the
+// destination nor a previously covered required day is left with one.
+func (e *engine) moveToDay(locked int, groups []string, g string, dest, target int, deadline time.Time) bool {
+	n := e.daily[e.days[dest]+g]
+	if n >= target {
+		return true
+	}
+	before := map[string]int{}
+	for group, days := range e.required {
+		for day, open := range days {
+			if open {
+				key := e.days[day] + group
+				before[key] = min(2, e.daily[key])
+			}
+		}
+	}
+	var candidates []Lesson
+	for _, l := range e.lessons[locked:] {
+		if l.Day == dest || l.Day == 4 || !(e.Rows[l.Plan].Group == g || l.Peer != "" && e.Rows[l.Peer].Group == g) {
+			continue
+		}
+		for _, c := range e.cache[demand{l.Plan, l.Format}] {
+			if c.Day == dest && c.Peer == l.Peer && (!e.earlyOnly || !e.lateSlots[c.Slot]) {
+				candidates = append(candidates, l)
+				break
+			}
+		}
+	}
+	take := func(l Lesson) {
+		i := slices.Index(e.lessons[locked:], l)
+		check(i >= 0, "Не удалось восстановить занятие при расчёте")
+		last := len(e.lessons) - 1
+		e.lessons[locked+i], e.lessons[last] = e.lessons[last], e.lessons[locked+i]
+		e.mark(l, -1)
+	}
+	var move func(start, todo int) bool
+	move = func(start, todo int) bool {
+		if todo == 0 {
+			for key, prev := range before {
+				if e.daily[key] < prev {
+					return false
+				}
+			}
+			return e.minimum(groups) == ""
+		}
+		for i := start; i <= len(candidates)-todo; i++ {
+			if time.Now().After(deadline) {
+				return false
+			}
+			old := candidates[i]
+			take(old)
+			for _, c := range e.cache[demand{old.Plan, old.Format}] {
+				if c.Day != dest || c.Peer != old.Peer || e.earlyOnly && e.lateSlots[c.Slot] || e.valid(c.Lesson) != "" {
+					continue
+				}
+				l := c.Lesson
+				l.ID = old.ID
+				e.mark(l, 1)
+				if move(i+1, todo-1) {
+					return true
+				}
+				take(l)
+			}
+			e.mark(old, 1)
+		}
+		return false
+	}
+	return move(0, target-n)
+}
+
+func (e *engine) improveFriday(locked int, groups []string) {
+	deadline := time.Now().Add(1500 * time.Millisecond)
+	for _, target := range []int{3, 2} {
+		for _, g := range e.rows["groups"] {
+			if time.Now().After(deadline) {
+				return
+			}
+			if !e.required[g][4] {
+				continue
+			}
+			e.moveToDay(locked, groups, g, 4, target, time.Now().Add(25*time.Millisecond))
+		}
+	}
+}
+
+func (e *engine) fillWeekdays(locked int, groups []string) {
+	deadline := time.Now().Add(1500 * time.Millisecond)
+	for _, g := range e.rows["groups"] {
+		for d, open := range e.required[g] {
+			if time.Now().After(deadline) {
+				return
+			}
+			if open && e.daily[e.days[d]+g] < 2 {
+				e.moveToDay(locked, groups, g, d, 2, time.Now().Add(35*time.Millisecond))
+			}
+		}
+	}
 }

@@ -95,6 +95,8 @@ func (s State) schedule(t *sql.Tx, a Request) {
 	if a.Action == "approve" {
 		msg := e.minimum(nil)
 		check(msg == "", msg)
+		msg = e.weekdayProblem(e.teachingDays(nil))
+		check(msg == "", msg)
 		w.History = append(w.History, Version{next, s.Login, now, w.Saturday})
 		w.Draft = nil
 		version = len(w.History)

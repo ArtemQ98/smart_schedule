@@ -1,5 +1,6 @@
 import DaySheet, { makeSheet, csvRows } from "./DaySheet";
-import React, { useEffect, useState } from "react";
+import Training from "./Training";
+import React, { useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Confirm, Select, Dialog, Records } from "./controls";
 import logo from "./college.png";
 import { Printer, Menu, Maximize2, Minimize2, Eye, EyeOff } from "lucide-react";
@@ -32,7 +33,27 @@ function monday(v) {
 const initial = monday(new Date().toLocaleDateString("sv-SE"));
 const fmt = (d) => new Date(d).toLocaleString("ru-RU");
 const college = "Технический колледж имени С. И. Мосина";
+const desktopMode = import.meta.env.MODE === "desktop";
+function desktopBridge() {
+  const bridge = window.go?.main?.DesktopBridge;
+  if (!bridge) throw Error("Не удалось подключиться к локальному приложению");
+  return bridge;
+}
+async function request(payload) {
+  const body = JSON.stringify(payload);
+  if (desktopMode) {
+    const { Status, Body } = await desktopBridge().Request(body);
+    return new Response(Body, { status: Status });
+  }
+  return fetch("/api", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body,
+  });
+}
 export default function App() {
+  const mainRef = useRef(null);
+  const [desktopSetup, showDesktopSetup] = useState(false);
   const [menu, toggleMenu] = useState(false),
     [error, fail] = useState(""),
     [notice, notify] = useState(""),
@@ -88,16 +109,12 @@ export default function App() {
     notify("");
     wait(true);
     try {
-      const res = await fetch("/api", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          Week: w,
-          Rev: data?.Rev,
-          Saturday: sat,
-          Action: "read",
-          ...a,
-        }),
+      const res = await request({
+        Week: w,
+        Rev: data?.Rev,
+        Saturday: sat,
+        Action: "read",
+        ...a,
       });
       if (res.status === 401) {
         setWide(false);
@@ -121,15 +138,82 @@ export default function App() {
         show("");
       } else if (a.Action && a.Action !== "login") notify("Сохранено");
     } catch (e) {
-      fail(e.message);
+      fail(e?.message || String(e));
       if (!data) set(null);
     } finally {
       wait(false);
     }
   }
   useEffect(() => {
-    send();
+    if (!desktopMode) {
+      send();
+      return;
+    }
+    Promise.resolve()
+      .then(() => desktopBridge().Ready())
+      .then((ready) => {
+        if (ready) return send();
+        showDesktopSetup(true);
+      })
+      .catch((e) => {
+        fail(e?.message || String(e));
+        set(null);
+      });
   }, []);
+  if (desktopSetup)
+    return (
+      <div className="login">
+        <section>
+          <div className="identity">
+            <img src={logo} alt="ТулГУ" />
+            <strong>{college}</strong>
+          </div>
+          <h1>Настройка локальной базы</h1>
+          <p>
+            База хранится на этом компьютере. Пароль используется для первого
+            входа под именем office или admin.
+          </p>
+          <form
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const fields = new FormData(event.currentTarget);
+              const pass = fields.get("Password");
+              const demo = fields.has("Demo");
+              wait(true);
+              fail("");
+              try {
+                await desktopBridge().Setup(pass, demo);
+                showDesktopSetup(false);
+                await send(
+                  { Action: "login", Login: "office", Password: pass },
+                  demo ? "2026-12-14" : week,
+                );
+              } catch (e) {
+                fail(e?.message || String(e));
+              } finally {
+                wait(false);
+              }
+            }}
+          >
+            <label htmlFor="DesktopPassword">Пароль</label>
+            <input
+              id="DesktopPassword"
+              name="Password"
+              type="password"
+              autoComplete="new-password"
+              minLength={10}
+              maxLength={72}
+              required
+            />
+            <Checkbox name="Demo">Заполнить базу тестовыми данными</Checkbox>
+            <button type="submit" className="primary" disabled={busy}>
+              {busy ? "Создаём базу…" : "Создать базу"}
+            </button>
+          </form>
+          {context}
+        </section>
+      </div>
+    );
   if (data === undefined) return <div className="login">Загрузка…</div>;
   if (!data)
     return (
@@ -207,6 +291,7 @@ export default function App() {
     go(k);
     toggleMenu(false);
     fail("");
+    mainRef.current?.scrollTo(0, 0);
     window.scrollTo(0, 0);
     search("");
     view(-1);
@@ -467,7 +552,7 @@ export default function App() {
               : "",
       });
     const sheet = daily ? buildDay(dayIndex) : null;
-    function csv(weekly = false) {
+    async function csv(weekly = false) {
       const lines = weekly
         ? days
             .map((_, i) => buildDay(i))
@@ -475,33 +560,40 @@ export default function App() {
             .flatMap(csvRows)
         : csvRows(sheet);
       if (!lines.length) return notify("Нет занятий для выгрузки");
+      const contents =
+        "\ufeff" +
+        lines
+          .map((row) =>
+            row
+              .map(
+                (value) =>
+                  '"' +
+                  String(value)
+                    .replace(/^[=+@-]/, "'$&")
+                    .replaceAll('"', '""') +
+                  '"',
+              )
+              .join(";"),
+          )
+          .join("\r\n");
+      const filename =
+        (weekly ? "Неделя-" + week : "Расписание-" + shift(week, dayIndex)) +
+        ".csv";
+      if (desktopMode) {
+        try {
+          if (await desktopBridge().SaveCSV(filename, contents))
+            notify("CSV сохранён");
+        } catch (e) {
+          fail(e?.message || String(e));
+        }
+        return;
+      }
       const url = URL.createObjectURL(
-        new Blob(
-          [
-            "\ufeff" +
-              lines
-                .map((r) =>
-                  r
-                    .map(
-                      (v) =>
-                        '"' +
-                        String(v)
-                          .replace(/^[=+@-]/, "'$&")
-                          .replaceAll('"', '""') +
-                        '"',
-                    )
-                    .join(";"),
-                )
-                .join("\r\n"),
-          ],
-          { type: "text/csv;charset=utf-8" },
-        ),
+        new Blob([contents], { type: "text/csv;charset=utf-8" }),
       );
       const a = document.createElement("a");
       a.href = url;
-      a.download =
-        (weekly ? "Неделя-" + week : "Расписание-" + shift(week, dayIndex)) +
-        ".csv";
+      a.download = filename;
       a.click();
       URL.revokeObjectURL(url);
     }
@@ -756,7 +848,9 @@ export default function App() {
                 <Button
                   disabled={!sheet.blocks.length}
                   icon={<Printer size={19} />}
-                  onClick={() => window.print()}
+                  onClick={() =>
+                    desktopMode ? desktopBridge().Print() : window.print()
+                  }
                 >
                   Печать А4
                 </Button>
@@ -939,7 +1033,7 @@ export default function App() {
           </nav>
         ))}
       </aside>
-      <main>
+      <main ref={mainRef}>
         <header>
           <h1>{titles[page]}</h1>
           <Button icon={<RefreshCw size={17} />} onClick={() => send()}>
@@ -948,7 +1042,17 @@ export default function App() {
         </header>
         {context}
         <div inert={busy} aria-busy={busy}>
-          {["schedule", "journal"].includes(page) ? schedule() : catalog()}
+          {page === "training" ? (
+            <Training
+              key={data.Login}
+              account={data.Login}
+              onOpenSection={choose}
+            />
+          ) : ["schedule", "journal"].includes(page) ? (
+            schedule()
+          ) : (
+            catalog()
+          )}
         </div>
       </main>
       {model && (
