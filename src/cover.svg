@@ -1,0 +1,26 @@
+<svg viewBox="0 0 640 660" xmlns="http://www.w3.org/2000/svg" fill="none">
+  <defs>
+    <pattern id="grid" width="56" height="56" patternUnits="userSpaceOnUse" patternTransform="skewY(-20)">
+      <path d="M56 0H0V56" stroke="white" opacity=".17"/>
+    </pattern>
+    <linearGradient id="mask" x2="0" y2="1">
+      <stop stop-color="white" stop-opacity="0"/>
+      <stop offset=".46" stop-color="white"/>
+    </linearGradient>
+    <mask id="fade"><rect width="640" height="660" fill="url(#mask)"/></mask>
+  </defs>
+  <g mask="url(#fade)">
+    <rect width="640" height="660" fill="url(#grid)"/>
+    <g transform="translate(0 168) skewY(-20)" fill="#a3d8ff">
+      <rect x="280" width="223" height="55" rx="8" opacity=".13"/>
+      <rect x="448" y="112" width="280" height="55" rx="8" opacity=".32"/>
+      <rect x="224" y="168" width="168" height="55" rx="8" opacity=".13"/>
+      <rect x="56" y="224" width="224" height="55" rx="8" opacity=".22"/>
+      <rect x="336" y="280" width="224" height="55" rx="8" opacity=".48"/>
+      <rect x="392" y="336" width="224" height="55" rx="8" fill="#4187ff"/>
+      <rect x="-56" y="392" width="224" height="55" rx="8" opacity=".16"/>
+      <rect x="224" y="448" width="224" height="55" rx="8" opacity=".21"/>
+      <rect x="504" y="504" width="224" height="55" rx="8" opacity=".13"/>
+    </g>
+  </g>
+</svg>

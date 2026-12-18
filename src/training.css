@@ -8,15 +8,16 @@
   align-items: start;
 }
 .training-intro {
-  grid-template-columns: minmax(0, 1fr) minmax(230px, 300px);
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 36%);
 }
 .training-layout {
-  grid-template-columns: minmax(190px, 245px) minmax(0, 1fr);
+  grid-template-columns: minmax(215px, 28%) minmax(0, 1fr);
 }
 .training-panel,
 .training-contents {
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
   background: white;
 }
 .training-panel {
@@ -27,7 +28,7 @@
   color: var(--blue);
 }
 .training-panel > svg {
-  margin-bottom: 6px;
+  margin-bottom: 14px;
 }
 .training-panel h2 {
   scroll-margin-top: 12px;
@@ -54,7 +55,7 @@
   border-color: transparent;
   text-align: left;
   color: var(--ink);
-  padding: 7px;
+  padding: 12px 8px;
   margin-block: 1px;
 }
 .training-contents [aria-current="step"] {
@@ -70,7 +71,7 @@
   display: grid;
   max-width: 360px;
   gap: 4px;
-  margin: 12px 0;
+  margin: 24px 0;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -84,10 +85,12 @@
 }
 .training-instructions {
   margin: 10px 0 16px;
-  padding-inline-start: 22px;
+  padding-inline-start: 23px;
+  line-height: 1.6;
+  color: var(--text);
 }
 .training-instructions li + li {
-  margin-top: 7px;
+  margin-top: 12px;
 }
 .training-open {
   margin-bottom: 14px;
@@ -111,8 +114,35 @@
   .training-layout {
     grid-template-columns: minmax(0, 1fr);
   }
+  .training-layout .training-panel {
+    grid-row: 1;
+  }
   .training-layout > :first-child .training-contents {
     max-height: 172px;
     overflow-y: auto;
   }
+}
+
+.training-instructions li::marker {
+  color: var(--blue);
+  font-weight: 650;
+}
+.training .training-contents button[aria-current] {
+  background: var(--light);
+  color: var(--blue);
+  border-color: transparent;
+}
+.training-actions {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.training-panel p {
+  max-width: 65ch;
+}
+.training-step {
+  color: var(--blue);
+  font-weight: 550;
+}
+.training-contents svg {
+  color: #118060;
 }

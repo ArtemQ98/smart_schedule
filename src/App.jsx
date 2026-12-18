@@ -1,27 +1,43 @@
 import DaySheet, { makeSheet, csvRows } from "./DaySheet";
 import Training from "./Training";
 import React, { useEffect, useRef, useState } from "react";
-import { Button, Checkbox, Confirm, Select, Dialog, Records } from "./controls";
-import logo from "./college.png";
-import { Printer, Menu, Maximize2, Minimize2, Eye, EyeOff } from "lucide-react";
 import {
+  Button,
+  Checkbox,
+  Confirm,
+  Select,
+  Dialog,
+  Dropdown,
+  BackToTop,
+} from "./controls";
+import Navigation from "./Navigation";
+import Login from "./Login";
+import CatalogView from "./CatalogView";
+import {
+  Printer,
+  Maximize2,
+  Minimize2,
   CalendarRange,
+  CalendarDays,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  LogOut,
   Plus,
   RefreshCw,
+  WandSparkles,
+  Check,
+  SlidersHorizontal,
+  Download,
+  Users,
+  Clock3,
+  CircleCheck,
+  Layers,
+  MapPin,
+  RotateCcw,
+  Info,
 } from "lucide-react";
-import {
-  Editor,
-  sections,
-  titles,
-  fields,
-  labels,
-  display,
-  days,
-  formats,
-} from "./catalog";
+import { Editor, titles, display, days } from "./catalog";
+
 function shift(date, n) {
   const d = new Date(date + "T12:00:00Z");
   d.setUTCDate(d.getUTCDate() + n);
@@ -31,7 +47,11 @@ function monday(v) {
   return shift(v, -((new Date(v).getUTCDay() + 6) % 7));
 }
 const initial = monday(new Date().toLocaleDateString("sv-SE"));
-const fmt = (d) => new Date(d).toLocaleString("ru-RU");
+const fmt = (d) =>
+  new Date(d).toLocaleString("ru-RU", {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
 const moscowClock = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Europe/Moscow",
   year: "numeric",
@@ -45,13 +65,23 @@ function lessonEndOn(date, bell) {
   const end = bell?.Name.match(/^\d{2}:\d{2}[-–](\d{2}:\d{2})$/)?.[1];
   return end && date + " " + end;
 }
-const college = "Технический колледж имени С. И. Мосина";
+const dateLabel = new Intl.DateTimeFormat("ru-RU", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+function weekLabel(week) {
+  return dateLabel
+    .formatRange(new Date(week), new Date(shift(week, 5)))
+    .replace(/\sг\.$/, "");
+}
+
 export default function App() {
   const mainRef = useRef(null);
   const [menu, toggleMenu] = useState(false),
     [error, fail] = useState(""),
-    [notice, notify] = useState(""),
-    [reveal, toggle] = useState(false);
+    [notice, notify] = useState("");
   const [dayReview, reviewDay] = useState(null);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
   const [generation, configure] = useState(false),
@@ -106,7 +136,14 @@ export default function App() {
     return () => clearInterval(timer);
   }, [page]);
   async function send(a = {}, w = week) {
+    if (busy) return;
     if (a.Action === "login" && a.Login === "demo") w = "2026-12-14";
+    if (
+      a.Action === "save" &&
+      ["loads", "availability"].includes(a.Row.Kind) &&
+      a.Row.Week
+    )
+      w = a.Row.Week;
     fail("");
     notify("");
     wait(true);
@@ -123,6 +160,8 @@ export default function App() {
         }),
       });
       if (res.status === 401) {
+        toggleMenu(false);
+        go("schedule");
         setWide(false);
         set(null);
         if (!a.Action) return;
@@ -134,13 +173,19 @@ export default function App() {
       reviewDay(null);
       inspect(null);
       edit(null);
-      if (w !== week) setSheetDay(null);
+      if (w !== week || a.Action === "generate") setSheetDay(null);
       setWeek(w);
       saturday(next?.Weeks[w]?.Saturday || false);
       if (a.Action !== "confirm") view(-1);
       if (!next) {
         setWide(false);
         go("schedule");
+        toggleMenu(false);
+        setCourse(undefined);
+        setSpecialty(undefined);
+        setSheetDay(null);
+        expand(false);
+        search("");
         pick([]);
         show("");
       } else if (a.Action && a.Action !== "login")
@@ -159,61 +204,13 @@ export default function App() {
   useEffect(() => {
     send();
   }, []);
-  if (data === undefined) return <div className="login">Загрузка…</div>;
-  if (!data)
+  if (data === undefined)
     return (
-      <div className="login">
-        <section>
-          <div className="identity">
-            <img src={logo} alt="ТулГУ" />
-            <div>
-              <strong>{college}</strong>
-              <span>Тульский государственный университет</span>
-            </div>
-          </div>
-          <h1>Вход в учебную часть</h1>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              send({
-                Action: "login",
-                ...Object.fromEntries(new FormData(e.currentTarget)),
-              });
-            }}
-          >
-            <label htmlFor="Login">Логин</label>
-            <input
-              id="Login"
-              name="Login"
-              autoComplete="username"
-              required
-              autoFocus
-            />
-            <label htmlFor="Password">Пароль</label>
-            <div className="password">
-              <input
-                id="Password"
-                name="Password"
-                type={reveal ? "text" : "password"}
-                autoComplete="current-password"
-                required
-              />
-              <button
-                type="button"
-                aria-label={reveal ? "Скрыть пароль" : "Показать пароль"}
-                onClick={() => toggle(!reveal)}
-              >
-                {reveal ? <EyeOff /> : <Eye />}
-              </button>
-            </div>
-            <button className="primary" type="submit" disabled={busy}>
-              {busy ? "Вход…" : "Войти"}
-            </button>
-          </form>
-          {context}
-        </section>
+      <div className="loading" role="status">
+        Загрузка…
       </div>
     );
+  if (!data) return <Login send={send} busy={busy} context={context} />;
   const rows = data.Rows,
     office = data.Role === "office",
     w = data.Weeks[week] || {},
@@ -234,6 +231,7 @@ export default function App() {
   const choose = (k) => {
     setWide(false);
     go(k);
+    notify("");
     toggleMenu(false);
     fail("");
     mainRef.current?.scrollTo(0, 0);
@@ -243,187 +241,52 @@ export default function App() {
   };
   const name = (k) => rows[k]?.Name || "—";
   const weekNav = (
-    <div className="bar weeknav">
-      <strong>Неделя</strong>
+    <div className="weeknav">
       <Button
         title="Предыдущая неделя"
-        icon={<ChevronLeft size={16} />}
+        icon={<ChevronLeft size={18} />}
         onClick={() => send({}, shift(week, -7))}
       />
-      <input
-        aria-label="Неделя"
-        type="date"
-        value={week}
-        onChange={(e) => e.target.value && send({}, monday(e.target.value))}
-      />
+      <label className="week-date">
+        <CalendarDays size={18} />
+        {weekLabel(week)}
+        <input
+          aria-label="Неделя"
+          type="date"
+          value={week}
+          onClick={(e) => {
+            if (e.currentTarget.showPicker && window.self === window.top) {
+              e.preventDefault();
+              e.currentTarget.showPicker();
+            }
+          }}
+          onChange={(e) => e.target.value && send({}, monday(e.target.value))}
+        />
+      </label>
       <Button
         title="Следующая неделя"
-        icon={<ChevronRight size={16} />}
+        icon={<ChevronRight size={18} />}
         onClick={() => send({}, shift(week, 7))}
       />
-      <span>по {shift(week, 5).split("-").reverse().join(".")}</span>
     </div>
   );
-  function catalog() {
-    const users = page === "user";
-    const keys = fields[page]
-      .replaceAll("?", "")
-      .split(" ")
-      .filter((k) => k !== "Password");
-    const items = (users ? data.Users || [] : list(page)).filter((x) =>
-      keys.some((k) =>
-        String(display(k, x[k], rows))
-          .toLowerCase()
-          .includes(query.toLowerCase()),
-      ),
-    );
-    const cols = keys.map((k) => ({
-      title:
-        page === "specialties" && k === "Name"
-          ? "Наименование"
-          : page === "groups" && k === "Number"
-            ? "Курс"
-            : page === "groups" && k === "Size"
-              ? "Численность"
-              : labels[k],
-      key: k,
-      render: (_, x) => <span>{display(k, x[k], rows)}</span>,
-    }));
-    if (page === "teachers")
-      cols.push({
-        title: "Проведено, ч",
-        key: "taught",
-        render: (_, x) =>
-          2 *
-          Object.values(data.Done).filter((l) =>
-            [l.Plan, l.Peer].some((k) => rows[k]?.Teacher === x.ID),
-          ).length,
-      });
-    if (page === "plans")
-      cols.push(
-        {
-          title: "Факт / остаток",
-          key: "balance",
-          render: (_, x) => {
-            const done = Object.values(data.Done).filter((l) =>
-              [l.Plan, l.Peer].includes(x.ID),
-            );
-            return (
-              <div>
-                {done.length * 2} / {x.Hours - done.length * 2} ч
-                {formats.map((f, i) => {
-                  const n = [x.Hours - x.Flow - x.Practice, x.Flow, x.Practice][
-                    i
-                  ];
-                  return n > 0 ? (
-                    <small key={f}>
-                      {f}: {n - 2 * done.filter((l) => l.Format === f).length} ч
-                    </small>
-                  ) : null;
-                })}
-                {x.Hours % 2 || x.Flow % 2 || x.Practice % 2 ? (
-                  <span className="warning">Неполная пара</span>
-                ) : null}
-              </div>
-            );
-          },
-        },
-        {
-          title: "Текущая / осталось недель",
-          key: "weeks",
-          render: (_, x) => {
-            const a = data.Stats?.[x.ID];
-            return a ? (
-              <>
-                {a.Number} / {a.Remaining}
-                {!a.Remaining &&
-                  x.Hours >
-                    2 *
-                      Object.values(data.Done).filter((l) =>
-                        [l.Plan, l.Peer].includes(x.ID),
-                      ).length && (
-                    <span className="warning">Остались часы</span>
-                  )}
-                <small>
-                  {Object.entries(a.Targets)
-                    .filter(([, n]) => n)
-                    .map(([f, n]) => f + " × " + n)
-                    .join(", ") || "Нет пар"}
-                </small>
-              </>
-            ) : null;
-          },
-        },
-      );
-    cols.push({
-      title: "Действия",
-      key: "actions",
-      render: (_, x) => (
-        <div className="actions">
-          <Button
-            size="small"
-            disabled={users && x.Login === data.Login}
-            onClick={() => open(page, x)}
-          >
-            Изменить
-          </Button>
-          {!users && (
-            <>
-              <Button
-                size="small"
-                onClick={() =>
-                  send({
-                    Action: "save",
-                    ID: x.ID,
-                    Row: { ...x, Archived: !x.Archived },
-                  })
-                }
-              >
-                {x.Archived ? "Вернуть" : "В архив"}
-              </Button>
-              <Confirm
-                title="Удалить запись?"
-                onConfirm={() => send({ Action: "delete", ID: x.ID })}
-              >
-                <Button danger size="small">
-                  Удалить
-                </Button>
-              </Confirm>
-            </>
-          )}
-        </div>
-      ),
-    });
+  function pageHeader(status, actions) {
     return (
       <>
-        {["plans", "loads", "availability"].includes(page) && weekNav}
-        <div className="bar">
-          <input
-            type="search"
-            aria-label="Поиск по таблице"
-            placeholder="Поиск по таблице"
-            value={query}
-            onChange={(e) => search(e.target.value)}
-            style={{ maxWidth: 290 }}
-          />
-          <Button
-            type="primary"
-            icon={<Plus size={16} />}
-            onClick={() => open(page)}
-          >
-            Добавить
-          </Button>
-          {page === "plans" && office && (
-            <Button onClick={() => open("copy")}>Из шаблона или группы</Button>
-          )}
-        </div>
-        <Records
-          key={page + query}
-          rowKey={users ? "Login" : "ID"}
-          columns={cols}
-          dataSource={items}
-          rowClassName={(x) => (x.Archived ? "archived" : "")}
-        />
+        <header className="page-header">
+          <div className="bar page-title">
+            <h1>{titles[page]}</h1>
+            {status}
+            <Button
+              title="Обновить"
+              disabled={busy}
+              icon={<RefreshCw size={17} />}
+              onClick={() => send()}
+            />
+          </div>
+          {actions}
+        </header>
+        {context}
       </>
     );
   }
@@ -455,19 +318,7 @@ export default function App() {
       .sort((a, b) => a.Day - b.Day || a.Slot - b.Slot);
     const dayIndex = sheetDay ?? visible[0]?.Day ?? 0;
     const daily = dayIndex !== -1;
-    const today = visible.filter((l) => l.Day === dayIndex);
-    const dayGroups = active("groups").filter(
-      (g) =>
-        matches(g.ID) &&
-        (today.some((l) => plans(l).some((p) => p.Group === g.ID)) ||
-          ((!filter || filter === g.ID) &&
-            active("calendar").some(
-              (c) =>
-                c.Group === g.ID &&
-                c.Start <= shift(week, dayIndex) &&
-                c.End >= shift(week, dayIndex),
-            ))),
-    );
+
     const bells = active("bells").sort((a, b) => a.Number - b.Number);
     const confirmed = (l) => !!data.Done[l.ID];
     const journalDate = daily ? shift(week, dayIndex) : null;
@@ -498,15 +349,18 @@ export default function App() {
     const selectedForDay = eligible.filter((l) =>
       dayReview?.ids.includes(l.ID),
     );
-    const singleDays = active("groups").flatMap((g) =>
-      days.flatMap((d, i) =>
-        lessons.filter(
-          (l) => l.Day === i && plans(l).some((p) => p.Group === g.ID),
-        ).length === 1
-          ? [g.Name + " " + d]
-          : [],
-      ),
-    );
+    const singleDays =
+      !working || !draft
+        ? []
+        : active("groups").flatMap((g) =>
+            days.flatMap((d, i) =>
+              lessons.filter(
+                (l) => l.Day === i && plans(l).some((p) => p.Group === g.ID),
+              ).length === 1
+                ? [g.Name + " " + d]
+                : [],
+            ),
+          );
     const buildDay = (i) =>
       makeSheet({
         date: shift(week, i),
@@ -524,7 +378,19 @@ export default function App() {
               ? "Архив"
               : "",
       });
-    const sheet = daily ? buildDay(dayIndex) : null;
+    const sheets = daily
+      ? [buildDay(dayIndex)]
+      : days.map((_, i) => buildDay(i));
+    const sheet = daily ? sheets[0] : null;
+    const dayGroups =
+      sheet?.blocks.map(({ g }) => ({ value: g, label: name(g) })) || [];
+    const filtered = !!(course || specialty || filter);
+    const clearFilters = () => {
+      setCourse(undefined);
+      setSpecialty(undefined);
+      show(undefined);
+    };
+    const doneCount = visible.filter(confirmed).length;
     function csv(weekly = false) {
       const lines = weekly
         ? days
@@ -563,112 +429,160 @@ export default function App() {
       a.click();
       URL.revokeObjectURL(url);
     }
-    const card = (l) => (
-      <article
-        key={l.ID}
-        className={confirmed(l) ? "done" : l.Peer ? "stream" : ""}
-      >
-        <strong>{name(rows[l.Plan].Subject)}</strong>
-        <small>
-          {groupNames(l)} · {l.Format}
-        </small>
-        <small>{teachers(l).map(name).join(", ")}</small>
-        <b>{name(l.Room)}</b>
-        {confirmed(l) ? (
-          <span className="done-text">Проведено</span>
-        ) : office && journal ? (
-          <Confirm
-            title="Засчитать по два часа участникам?"
-            onConfirm={() => send({ Action: "confirm", ID: l.ID })}
-          >
-            <Button size="small">Подтвердить</Button>
-          </Confirm>
-        ) : office && working ? (
-          <div className="actions">
-            <Button size="small" onClick={() => open("lesson", l)}>
-              Изменить
-            </Button>
+    const card = (l) => {
+      const details = (
+        <>
+          <strong>{name(rows[l.Plan].Subject)}</strong>
+          <small>
+            {groupNames(l)}· {l.Format}
+          </small>
+          <small>{teachers(l).map(name).join(", ")}</small>
+          <b>
+            <MapPin size={14} />
+            {name(l.Room)}
+          </b>
+          {confirmed(l) && (
+            <span className="done-text">
+              <CircleCheck size={14} /> Проведено
+            </span>
+          )}
+        </>
+      );
+      return (
+        <article>
+          {details}
+          {confirmed(l) ? null : office && journal ? (
             <Confirm
-              title="Убрать из черновика?"
-              onConfirm={() => send({ Action: "remove", Lesson: l })}
+              title="Засчитать по два часа участникам?"
+              onConfirm={() => send({ Action: "confirm", ID: l.ID })}
             >
-              <Button danger size="small">
-                Удалить
-              </Button>
+              <Button size="small">Подтвердить</Button>
             </Confirm>
-          </div>
-        ) : null}
-      </article>
-    );
+          ) : office && working ? (
+            <div className="actions">
+              <Button size="small" onClick={() => open("lesson", l)}>
+                Изменить
+              </Button>
+              <Confirm
+                title="Убрать из черновика?"
+                onConfirm={() => send({ Action: "remove", Lesson: l })}
+              >
+                <Button danger size="small">
+                  Удалить
+                </Button>
+              </Confirm>
+            </div>
+          ) : null}
+        </article>
+      );
+    };
+    const currentLabel = draft
+      ? "Черновик"
+      : hist.length
+        ? "Утверждено"
+        : "Новая неделя";
+    const versionLabel = working
+      ? currentLabel
+      : selected === hist.length - 1
+        ? "Утверждено"
+        : "Архив";
+    const versionClass =
+      working && draft
+        ? "draft"
+        : !working && selected < hist.length - 1
+          ? "archive"
+          : hist.length
+            ? "approved"
+            : "";
     return (
       <>
-        <div className="toolbar">
-          {weekNav}
-          {!journal && (
-            <Select
-              label="Версия расписания"
-              value={version}
-              onChange={view}
-              options={[
-                {
-                  value: -1,
-                  label: draft
-                    ? "Черновик"
-                    : hist.length
-                      ? "Действующая версия"
-                      : "Новая неделя",
-                },
-                ...hist.map((v, i) => ({
-                  value: i,
-                  label:
-                    (i === hist.length - 1 ? "Утверждено" : "Архив") +
-                    " · " +
-                    fmt(v.At) +
-                    " · " +
-                    v.Actor,
-                })),
-              ]}
-            />
-          )}
-          {!working && !journal && office && (
-            <Confirm
-              title="Заменить черновик этой версией?"
-              onConfirm={() => send({ Action: "restore", Index: version })}
-            >
-              <Button>Восстановить</Button>
-            </Confirm>
-          )}
-
-          <div className="bar main-actions">
-            {office && working && (
-              <>
-                <Button
-                  onClick={() => open("lesson")}
-                  icon={<Plus size={19} />}
-                >
-                  Добавить пару
-                </Button>
-                <Button
-                  type="primary"
-                  onClick={() => {
-                    fail("");
-                    configure(true);
-                  }}
-                >
-                  Сформировать неделю
-                </Button>
-                {draft && (
-                  <Confirm
-                    title="Утвердить расписание недели?"
-                    onConfirm={() => send({ Action: "approve" })}
+        {pageHeader(
+          !journal && (
+            <div className={"version " + versionClass}>
+              <span>{versionLabel}</span>
+              {!!hist.length && (
+                <>
+                  <ChevronDown size={14} />
+                  <Select
+                    label="Версия расписания"
+                    value={version}
+                    onChange={view}
+                    options={[
+                      {
+                        value: -1,
+                        label:
+                          !draft && hist.length
+                            ? "Действующая версия"
+                            : currentLabel,
+                      },
+                      ...hist.map((v, i) => ({
+                        value: i,
+                        label:
+                          (i === hist.length - 1 ? "Утверждено" : "Архив") +
+                          " · " +
+                          fmt(v.At) +
+                          " · " +
+                          v.Actor,
+                      })),
+                    ]}
+                  />{" "}
+                </>
+              )}
+            </div>
+          ),
+          office && !journal && (
+            <div className="bar main-actions">
+              {working ? (
+                <>
+                  <Button
+                    onClick={() =>
+                      open("lesson", daily ? { Day: dayIndex } : {})
+                    }
+                    icon={<Plus size={18} />}
                   >
-                    <Button disabled={!!singleDays.length}>Утвердить</Button>
-                  </Confirm>
-                )}
-              </>
-            )}
-          </div>
-        </div>
+                    Добавить пару
+                  </Button>
+                  {draft && (
+                    <Confirm
+                      title="Утвердить расписание недели?"
+                      description={weekLabel(week)}
+                      onConfirm={() => send({ Action: "approve" })}
+                    >
+                      <Button
+                        icon={<Check size={17} />}
+                        disabled={!!singleDays.length}
+                      >
+                        Утвердить
+                      </Button>
+                    </Confirm>
+                  )}
+                  <Button
+                    type="primary"
+                    icon={<WandSparkles size={17} />}
+                    onClick={() => {
+                      fail("");
+                      configure(true);
+                    }}
+                  >
+                    Сформировать неделю
+                  </Button>
+                </>
+              ) : (
+                <Confirm
+                  title="Заменить черновик этой версией?"
+                  onConfirm={() => send({ Action: "restore", Index: version })}
+                >
+                  <Button icon={<RotateCcw size={16} />}>Восстановить</Button>
+                </Confirm>
+              )}
+            </div>
+          ),
+        )}
+        {!working && !journal && (
+          <p className="hint">
+            Версия от {fmt(hist[selected].At)} · {hist[selected].Actor}
+          </p>
+        )}
         {generation && (
           <Dialog
             title="Сформировать неделю"
@@ -738,36 +652,48 @@ export default function App() {
             </footer>
           </Dialog>
         )}
-        {singleDays.length > 0 && (
-          <p role="alert">Одна пара за день: {singleDays.join(", ")}</p>
-        )}
-        {journal && (
-          <p>
-            Подтверждайте только проведённые занятия. Каждой группе и
-            преподавателю засчитываются два часа.
+        {singleDays.length > 0 && working && draft && (
+          <p role="alert">
+            Для утверждения нужно минимум две пары в день. Осталась одна пара у
+            групп: {singleDays.join(", ")}.
           </p>
         )}
-        <div className="bar day-selector">
-          {days.map((label, i) => (
-            <Button
-              key={i}
-              type={dayIndex === i ? "primary" : "default"}
-              onClick={() => setSheetDay(i)}
+        <div className="calendar-bar">
+          {weekNav}
+          <div className="day-selector" role="group" aria-label="Дни недели">
+            {days.map((label, i) => (
+              <button
+                key={i}
+                aria-pressed={dayIndex === i}
+                onClick={() => setSheetDay(i)}
+              >
+                <span>{label}</span> {Number(shift(week, i).slice(-2))}
+              </button>
+            ))}
+            <button
+              aria-pressed={!daily}
+              onClick={() => setSheetDay(-1)}
+              title="Вся неделя"
+              aria-label="Вся неделя"
             >
-              {label} {shift(week, i).slice(5).split("-").reverse().join(".")}
-            </Button>
-          ))}
-          <Button
-            type={daily ? "default" : "primary"}
-            onClick={() => setSheetDay(-1)}
-          >
-            Вся неделя
-          </Button>
+              <CalendarRange size={17} />
+              <span>Вся неделя</span>
+            </button>
+          </div>
         </div>
+        {journal && (
+          <div className="journal-tip bar">
+            <Info size={17} />
+            <span>
+              Подтверждайте только проведённые занятия. За пару группе и
+              преподавателю засчитывается два часа.
+            </span>
+          </div>
+        )}
         {journal && office && (
-          <div className="bar tools">
+          <div className="bar journal-tools">
             {daily ? (
-              <>
+              eligible.length > 0 ? (
                 <Button
                   type="primary"
                   disabled={eligible.length === 0}
@@ -781,13 +707,9 @@ export default function App() {
                 >
                   Подтвердить проведённые пары за день
                 </Button>
-                {eligible.length === 0 && (
-                  <small>
-                    Нет завершившихся неподтверждённых пар в действующем
-                    расписании.
-                  </small>
-                )}
-              </>
+              ) : (
+                <small>Нет завершившихся пар для подтверждения.</small>
+              )
             ) : (
               <small>Выберите день, чтобы подтвердить пары за него.</small>
             )}
@@ -803,7 +725,7 @@ export default function App() {
             }}
           >
             <p>
-              {journalDate.split("-").reverse().join(".")} · все группы. Сними
+              {journalDate.split("-").reverse().join(".")} · все группы. Снимите
               отметки с отменённых или перенесённых занятий. Будущих и уже
               подтверждённых пар здесь нет.
             </p>
@@ -876,68 +798,101 @@ export default function App() {
           </Dialog>
         )}
         <div className="bar tools">
+          {!daily && (
+            <div className="jump">
+              <CalendarRange size={16} />
+              <Select
+                value={null}
+                placeholder="Перейти ко дню"
+                options={sheets.map((item, i) => ({
+                  label: item.heading,
+                  value: i,
+                }))}
+                onChange={(i) =>
+                  document
+                    .getElementById("day-" + i)
+                    ?.scrollIntoView({ block: "start" })
+                }
+              />
+            </div>
+          )}
           {daily && (
-            <>
-              {" "}
+            <div className="jump">
+              <Users size={16} />
               <Select
                 key={dayIndex}
-
                 value={null}
-                style={{ width: 195 }}
+                disabled={!dayGroups.length}
                 placeholder="Перейти к группе"
                 onChange={(id) => {
                   const el = document.getElementById("block-" + id);
                   el?.scrollIntoView({ block: "start" });
-                  el?.animate(
-                    [{ background: "#b7efd9" }, { background: "transparent" }],
-                    1800,
-                  );
+                  if (
+                    !window.matchMedia("(prefers-reduced-motion: reduce)")
+                      .matches
+                  )
+                    el?.animate(
+                      [
+                        { background: "#dceaff" },
+                        { background: "transparent" },
+                      ],
+                      1200,
+                    );
                 }}
-                options={dayGroups.map((g) => ({ label: g.Name, value: g.ID }))}
+                options={dayGroups}
               />
-            </>
-          )}
-          <Button onClick={() => expand(!filters)} aria-expanded={filters}>
-            {filters ? "Скрыть фильтры" : "Фильтры"}
-            {filter || course || specialty ? " · включены" : ""}
-          </Button>
-          {daily && (
-            <Checkbox
-              checked={compact}
-              onChange={(e) => setCompact(e.target.checked)}
-            >
-              Компактно
-            </Checkbox>
+            </div>
           )}
           <Button
-            icon={wide ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-            onClick={() => setWide(!wide)}
+            icon={<SlidersHorizontal size={16} />}
+            onClick={() => expand(!filters)}
+            aria-expanded={filters}
           >
-            {wide ? "Выйти из полноэкранного режима" : "На весь экран"}
+            Фильтры
+            {filtered
+              ? " (" + [course, specialty, filter].filter(Boolean).length + ")"
+              : ""}
           </Button>
+          <Checkbox
+            checked={compact}
+            onChange={(e) => setCompact(e.target.checked)}
+          >
+            Компактно
+          </Checkbox>
           <div className="bar exports">
-            <Button onClick={() => csv(true)}>CSV за неделю</Button>
-            {daily && (
-              <>
+            <Dropdown
+              label={
+                <>
+                  <Download size={16} /> CSV <ChevronDown size={14} />
+                </>
+              }
+            >
+              {daily && (
                 <Button disabled={!sheet.blocks.length} onClick={() => csv()}>
                   CSV за день
                 </Button>
-                <Button
-                  disabled={!sheet.blocks.length}
-                  icon={<Printer size={19} />}
-                  onClick={() => window.print()}
-                >
-                  Печать А4
-                </Button>
-              </>
-            )}
+              )}
+              <Button onClick={() => csv(true)}>CSV за неделю</Button>
+            </Dropdown>
+            <Button
+              disabled={!sheets.some((item) => item.blocks.length)}
+              aria-label="Печать А4"
+              title="Печать А4"
+              icon={<Printer size={17} />}
+              onClick={() => window.print()}
+            >
+              <span>Печать А4</span>
+            </Button>
+            <Button
+              icon={wide ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+              title={wide ? "Выйти из полноэкранного режима" : "На весь экран"}
+              onClick={() => setWide(!wide)}
+            />
           </div>
         </div>
         {filters && (
           <div className="bar filters">
             <Select
-              style={{ width: 145 }}
-
               placeholder="Все курсы"
               value={course}
               onChange={setCourse}
@@ -946,8 +901,6 @@ export default function App() {
                 .map((value) => ({ value, label: value + " курс" }))}
             />
             <Select
-              style={{ width: 280, maxWidth: "100%" }}
-
               placeholder="Все специальности"
               value={specialty}
               onChange={setSpecialty}
@@ -956,27 +909,32 @@ export default function App() {
                 label: display("Specialty", o.value, rows),
               }))}
             />
-            {(course || specialty || filter) && (
-              <Button
-                onClick={() => {
-                  setCourse(undefined);
-                  setSpecialty(undefined);
-                  show(undefined);
-                }}
-              >
-                Сбросить фильтры
-              </Button>
-            )}
             <Select
-              style={{ minWidth: 220 }}
               value={filter || undefined}
               onChange={show}
-              placeholder="Группа, преподаватель, зал"
+              placeholder="Группа, преподаватель, аудитория"
               options={["groups", "teachers", "rooms"].map((k) => ({
                 label: titles[k],
                 options: opts(k),
               }))}
             />
+            {filtered && (
+              <Button onClick={clearFilters}>Сбросить фильтры</Button>
+            )}
+          </div>
+        )}
+        {!filters && filtered && (
+          <div className="bar applied">
+            <span>
+              {[
+                course && course + " курс",
+                specialty && name(specialty),
+                filter && name(filter),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+            <Button onClick={clearFilters}>Сбросить фильтры</Button>
           </div>
         )}
         {lesson && (
@@ -997,126 +955,64 @@ export default function App() {
           </Dialog>
         )}
         <div className="summary">
-          {daily && <span>Групп за день: {dayGroups.length}</span>}
+          {daily && (
+            <span>
+              <Users size={15} /> Групп за день <b>{dayGroups.length}</b>
+            </span>
+          )}
           <span>
-            За неделю: {visible.length} пар · проведено{" "}
-            {visible.filter(confirmed).length} (
-            {visible.filter(confirmed).length * 2} ч)
+            <Layers size={15} /> Пар за неделю <b>{visible.length}</b>
           </span>
-          {w.Generated && <span>Расчёт: {fmt(w.Generated)}</span>}
+          <span>
+            <CircleCheck size={15} /> Проведено{" "}
+            <b>
+              {doneCount} ({doneCount * 2} ч)
+            </b>
+          </span>
+          {w.Generated && working && (
+            <span className="generated">
+              <Clock3 size={14} /> Расчёт {fmt(w.Generated)}
+            </span>
+          )}
         </div>
-        {daily ? (
+        {sheets.map((item, i) => (
           <DaySheet
-            sheet={sheet}
+            key={item.heading}
+            day={daily ? dayIndex : i}
+            weekly={!daily}
+            sheet={item}
+            emptyMessage={
+              filtered
+                ? "Измените фильтры или выберите другой день."
+                : journal
+                  ? "В журнал попадают только утверждённые занятия. Проверьте расписание или выберите другую дату."
+                  : office && working && !lessons.length
+                    ? "Проверьте учебные планы и нажмите «Сформировать неделю» или добавьте пару вручную."
+                    : "Выберите другой день или неделю."
+            }
             compact={compact}
             inspect={inspect}
             confirmed={confirmed}
           />
-        ) : visible.length ? (
-          <div className="grid">
-            <table>
-              <thead>
-                <tr>
-                  <th>Звонки</th>
-                  {days.map((d, i) => (
-                    <th key={d}>
-                      {d} · {shift(week, i).slice(5)}
-                      <small>
-                        {visible.filter((l) => l.Day === i).length} пар
-                      </small>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {bells.map((b) => (
-                  <tr key={b.ID}>
-                    <th>
-                      {b.Number}
-                      <small>{b.Name}</small>
-                    </th>
-                    {days.map((d, i) => (
-                      <td key={d}>
-                        {visible
-                          .filter((l) => l.Day === i && l.Slot === b.Number)
-                          .map(card)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <section className="empty">
-            <CalendarRange size={36} />
-            <h2>
-              {journal ? "Нет утверждённых занятий" : "Нет занятий для показа"}
-            </h2>
-            <p>
-              {journal
-                ? "Утвердите расписание выбранной недели."
-                : "Проверьте фильтр и учебные планы или выберите другую неделю."}
-            </p>
-          </section>
-        )}
+        ))}
       </>
     );
   }
   return (
     <div className={wide ? "shell wide" : "shell"}>
-      <div className="masthead">
-        <div className="identity">
-          <img src={logo} alt="ТулГУ" />
-          <div>
-            <strong>{college}</strong>
-            <span>Тульский государственный университет</span>
-          </div>
-        </div>
-        <div className="bar account">
-          <span>
-            {data.Login} · {office ? "Учебная часть" : "Администратор"}
-          </span>
-          <button onClick={() => send({ Action: "logout" })}>
-            <LogOut size={18} />
-            Выйти
-          </button>
-        </div>
-      </div>
-      <button
-        className="menubtn"
-        onClick={() => toggleMenu(!menu)}
-        aria-expanded={menu}
-      >
-        <Menu /> {menu ? "Закрыть меню" : "Меню"}
-      </button>
-      <aside className={menu ? "shown" : ""}>
-        {Object.entries(sections).map(([name, items]) => (
-          <nav key={name}>
-            <small>{name}</small>
-            {Object.entries(items).map(([k, v]) =>
-              k === "user" && office ? null : (
-                <button
-                  key={k}
-                  className={page === k ? "active" : ""}
-                  onClick={() => choose(k)}
-                >
-                  {v}
-                </button>
-              ),
-            )}
-          </nav>
-        ))}
-      </aside>
+      <Navigation
+        menu={menu}
+        toggleMenu={toggleMenu}
+        office={office}
+        login={data.Login}
+        page={page}
+        choose={choose}
+        logout={() => send({ Action: "logout" })}
+      />
       <main ref={mainRef}>
-        <header>
-          <h1>{titles[page]}</h1>
-          <Button icon={<RefreshCw size={17} />} onClick={() => send()}>
-            Обновить
-          </Button>
-        </header>
-        {context}
+        <BackToTop container={mainRef} />
         <div inert={busy} aria-busy={busy}>
+          {!["schedule", "journal"].includes(page) && pageHeader()}
           {page === "training" ? (
             <Training
               key={data.Login}
@@ -1126,7 +1022,18 @@ export default function App() {
           ) : ["schedule", "journal"].includes(page) ? (
             schedule()
           ) : (
-            catalog()
+            <CatalogView
+              key={page}
+              week={week}
+              page={page}
+              data={data}
+              list={list}
+              weekNav={weekNav}
+              open={open}
+              send={send}
+              query={query}
+              search={search}
+            />
           )}
         </div>
       </main>

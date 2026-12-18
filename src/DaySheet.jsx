@@ -1,4 +1,5 @@
 import React from "react";
+import { CalendarRange, CircleCheck } from "lucide-react";
 
 export function makeSheet({
   date,
@@ -103,72 +104,102 @@ export function csvRows({ heading, academic, note, blocks }) {
     ),
   ];
 }
-export default function DaySheet({ sheet, inspect, confirmed, compact }) {
-  const { heading, academic, note, blocks } = sheet;
-  const header = (
+function SheetHeading({ sheet }) {
+  const { heading, academic, note } = sheet;
+  return (
     <>
-      <h2>{title}</h2>
-      <div className="sheet-date">
-        {heading}
-        <span>{academic}</span>
-      </div>
-      {note && <div className="sheet-note">{note}</div>}
+      <tr className="sheet-heading">
+        <th colSpan={6}>
+          <div className="sheet-title">
+            <h2>{title}</h2>
+            <div className="sheet-date">
+              {heading}
+              <span>{academic}</span>
+            </div>
+            {note && <div className="sheet-note">{note}</div>}
+          </div>
+        </th>
+      </tr>
+      <tr>
+        {columns.map((x) => (
+          <th key={x} scope="col">
+            {x}
+          </th>
+        ))}
+      </tr>
     </>
   );
+}
+
+export default function DaySheet({
+  sheet,
+  inspect,
+  confirmed,
+  compact,
+  emptyMessage,
+  day,
+  weekly,
+}) {
+  if (weekly && !sheet.blocks.length)
+    return (
+      <section id={"day-" + day} className="empty-day">
+        <strong>{sheet.heading}</strong> Нет занятий
+      </section>
+    );
+  if (!sheet.blocks.length)
+    return (
+      <section className="empty">
+        <CalendarRange size={34} />
+        <h2>На этот день занятий нет</h2>
+        <p>{emptyMessage}</p>
+      </section>
+    );
   return (
-    <section className={compact ? "sheet compact" : "sheet"}>
-      {blocks.length ? (
-        <table>
-          <colgroup>
-            {[20, 11, 11, 32, 15, 11].map((w) => (
-              <col key={w} style={{ width: w + "%" }} />
-            ))}
-          </colgroup>
-          <thead>
-            <tr className="sheet-heading">
-              <th colSpan={6}>{header}</th>
-            </tr>
-            <tr>
-              {columns.map((x) => (
-                <th key={x} scope="col">
-                  {x}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          {blocks.map(({ g, items }) => (
-            <tbody key={g} id={"block-" + g}>
-              {items.map(({ lesson: l, cells }) => (
-                <tr key={l.ID || g}>
-                  {cells.map((v, i) => (
-                    <td key={columns[i]}>
-                      {i === 3 && !l.note ? (
+    <section id={"day-" + day} className={compact ? "sheet compact" : "sheet"}>
+      <table aria-label={sheet.heading}>
+        <colgroup>
+          {[20, 11, 11, 32, 15, 11].map((w, i) => (
+            <col key={i} style={{ width: w + "%" }} />
+          ))}
+        </colgroup>
+        <thead>
+          <SheetHeading sheet={sheet} />
+        </thead>
+        {sheet.blocks.map(({ g, items }) => (
+          <tbody key={g} id={weekly ? undefined : "block-" + g}>
+            {items.map(({ lesson, cells }) => (
+              <tr
+                key={lesson.ID || g}
+                data-lesson={lesson.ID}
+                className={lesson.note ? undefined : "lesson-row"}
+                onClick={lesson.note ? undefined : () => inspect(lesson)}
+              >
+                {cells.map((value, i) => (
+                  <td key={columns[i]}>
+                    {i === 3 && !lesson.note ? (
+                      <>
                         <button
                           className="subject-link"
-                          onClick={() => inspect(l)}
                           title="Открыть занятие"
                         >
-                          {v}
-                          {confirmed(l) && (
-                            <span className="checkmark"> ✓</span>
-                          )}
+                          {value}
                         </button>
-                      ) : (
-                        v
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          ))}
-        </table>
-      ) : (
-        <>
-          {header}
-          <p>На этот день занятий по выбранным условиям нет.</p>
-        </>
-      )}
+                        {confirmed(lesson) && (
+                          <small className="done-text">
+                            <CircleCheck size={14} /> Проведено
+                          </small>
+                        )}
+                      </>
+                    ) : (
+                      value
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
     </section>
   );
 }

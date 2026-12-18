@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { X, ArrowUp } from "lucide-react";
 
 export function Dialog({ title, close, children }) {
   const ref = useRef(null);
@@ -115,14 +115,20 @@ export function Select({
     </select>
   );
 }
-export function Records({ columns, dataSource, rowKey, rowClassName }) {
+export function Records({ columns, dataSource, rowKey, rowClassName, empty }) {
   const [page, setPage] = useState(1),
     [size, setSize] = useState(15);
+  const table = useRef(null);
+  useEffect(() => {
+    table.current.scrollTop = 0;
+    if (table.current.getBoundingClientRect().top < 0)
+      table.current.scrollIntoView({ block: "start" });
+  }, [page, size]);
   const pages = Math.max(1, Math.ceil(dataSource.length / size)),
     current = Math.min(page, pages);
   return (
-    <>
-      <div className="records">
+    <div className="catalog-table">
+      <div className="records" ref={table}>
         <table>
           <thead>
             <tr>
@@ -135,16 +141,18 @@ export function Records({ columns, dataSource, rowKey, rowClassName }) {
             {dataSource.slice((current - 1) * size, current * size).map((r) => (
               <tr key={r[rowKey]} className={rowClassName(r)}>
                 {columns.map((c) => (
-                  <td key={c.key}>{c.render(null, r)}</td>
+                  <td key={c.key} data-label={c.title}>
+                    {c.render(r)}
+                  </td>
                 ))}
               </tr>
             ))}
           </tbody>
         </table>
-        {!dataSource.length && <p className="empty">Записей нет</p>}
+        {!dataSource.length && <p className="empty">{empty}</p>}
       </div>
       <div className="bar pager">
-        Всего записей: {dataSource.length}
+        <span>Всего записей: {dataSource.length}</span>
         <select
           aria-label="Записей на странице"
           value={size}
@@ -170,6 +178,76 @@ export function Records({ columns, dataSource, rowKey, rowClassName }) {
           Далее
         </button>
       </div>
+    </div>
+  );
+}
+
+export function Dropdown({ label, children }) {
+  const root = useRef(null);
+  useEffect(() => {
+    const close = (e) => {
+      if (!root.current.contains(e.target)) root.current.open = false;
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, []);
+  return (
+    <details
+      className="dropdown"
+      ref={root}
+      onBlur={(e) => {
+        if (e.relatedTarget && !root.current.contains(e.relatedTarget))
+          root.current.open = false;
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && root.current.open) {
+          e.stopPropagation();
+          root.current.open = false;
+          root.current.querySelector("summary").focus();
+        }
+      }}
+    >
+      <summary>{label}</summary>
+      <div
+        onClick={() => {
+          root.current.open = false;
+        }}
+      >
+        {children}
+      </div>
+    </details>
+  );
+}
+
+export function BackToTop({ container }) {
+  const marker = useRef(null);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) =>
+      setShown(!entry.isIntersecting && entry.boundingClientRect.top < 0),
+    );
+    observer.observe(marker.current);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <>
+      <div ref={marker} />
+      {shown && (
+        <button
+          className="back-top"
+          aria-label="Наверх"
+          title="Наверх"
+          onClick={() => {
+            container.current.scrollTop = 0;
+            window.scrollTo(0, 0);
+            container.current
+              .querySelector("[aria-busy] button:not(:disabled)")
+              ?.focus({ preventScroll: true });
+          }}
+        >
+          <ArrowUp size={19} />
+        </button>
+      )}
     </>
   );
 }

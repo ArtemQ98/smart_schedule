@@ -11,7 +11,6 @@ function fitsDay(bell, day) {
 }
 export const formats = ["Одиночное", "Поток", "Практика"];
 export const sections = {
-  Помощь: { training: "Обучение" },
   Планирование: {
     schedule: "Расписание",
     journal: "Журнал занятий",
@@ -35,6 +34,7 @@ export const sections = {
     bells: "Звонки",
     user: "Пользователи",
   },
+  Помощь: { training: "Обучение" },
 };
 export const titles = Object.assign({}, ...Object.values(sections));
 export const fields = {
@@ -139,7 +139,23 @@ export function display(k, v, rows) {
   }
   if (refs[k]) return rows[v]?.Name || "—";
   if (k === "Role") return v === "admin" ? "Администратор" : "Учебная часть";
-  if (k === "Slots") return v ? v.split(",").length + " слотов" : "Нет";
+  if (k === "Slots") {
+    const slots = (v || "").split(",");
+    return (
+      days
+        .map((d, i) => {
+          const numbers = slots
+            .filter((x) => x.startsWith(i + "-"))
+            .map((x) => Number(x.split("-")[1]) + 1)
+            .sort();
+          return numbers.length ? d + " " + numbers.join(", ") : null;
+        })
+        .filter(Boolean)
+        .join(" · ") || "Нет"
+    );
+  }
+  if (["Start", "End", "Week"].includes(k) && v)
+    return v.split("-").reverse().join(".");
   if (typeof v === "boolean") return v ? "Да" : "Нет";
   return v ?? "—";
 }
@@ -240,24 +256,31 @@ export function Editor({ data, model, close, submit, week, busy, error }) {
       const all = items
         .map(([value]) => ({ value, label: display(k, value, rows) }))
         .sort((a, b) => a.label.localeCompare(b.label, "ru"));
-      const q = queries[k] || "";
+      const q = all.length > 12 ? queries[k] || "" : "";
+      const filtered = all.filter((x) =>
+        x.label.toLowerCase().includes(q.trim().toLowerCase()),
+      );
       return (
         <>
-          {all.length > 12 && (
-            <input
-              type="search"
-              aria-label={"Поиск: " + labels[k]}
-              placeholder="Поиск по списку"
-              value={q}
-              onChange={(e) => update({ ...queries, [k]: e.target.value })}
-            />
-          )}
-          {choose(
-            all.filter(
-              (x) =>
-                x.value === value ||
-                x.label.toLowerCase().includes(q.toLowerCase()),
-            ),
+          <div className="reference-field">
+            {all.length > 12 && (
+              <input
+                type="search"
+                aria-label={"Поиск: " + labels[k]}
+                placeholder="Поиск"
+                value={q}
+                onChange={(e) => update({ ...queries, [k]: e.target.value })}
+              />
+            )}
+            {choose(
+              value && !filtered.some((x) => x.value === value)
+                ? [...all.filter((x) => x.value === value), ...filtered]
+                : filtered,
+            )}
+          </div>
+          {q && all.length > 12 && <small>Найдено: {filtered.length}</small>}
+          {value && refs[k] === "plans" && (
+            <small>{display(k, value, rows)}</small>
           )}
         </>
       );
@@ -334,6 +357,11 @@ export function Editor({ data, model, close, submit, week, busy, error }) {
           type="password"
           autoComplete="new-password"
           minLength={10}
+          placeholder={
+            row.Login
+              ? "Оставьте пустым, чтобы сохранить пароль"
+              : "Минимум 10 символов"
+          }
           required={!row.Login}
         />
       );
@@ -362,10 +390,17 @@ export function Editor({ data, model, close, submit, week, busy, error }) {
     submit({ Action: "save", ID: row.ID, Row: { ...row, ...v, Kind: kind } });
   }
   const tokens = fields[kind].split(" ");
+  const editing = !!(row.ID || row.Login);
   return (
     <Dialog
       title={
-        titles[kind] || (kind === "copy" ? "Копирование плана" : "Занятие")
+        kind === "copy"
+          ? "Копирование плана"
+          : kind === "lesson"
+            ? editing
+              ? "Изменить пару"
+              : "Добавить пару"
+            : titles[kind] + (editing ? " · Изменение" : " · Новая запись")
       }
       close={close}
     >
@@ -374,6 +409,7 @@ export function Editor({ data, model, close, submit, week, busy, error }) {
         <p>В пятницу занятия заканчиваются не позднее {fridayEnd}.</p>
       )}
       <form
+        className="editor"
         onSubmit={(e) => {
           e.preventDefault();
           const record = {};
@@ -400,7 +436,26 @@ export function Editor({ data, model, close, submit, week, busy, error }) {
                 : labels[k];
           const required = !token.endsWith("?") || k === "Peer";
           return (
-            <div key={k} className="field">
+            <div
+              key={k}
+              className={
+                [
+                  "Number",
+                  "Size",
+                  "Hours",
+                  "Weekly",
+                  "Flow",
+                  "Practice",
+                  "Letter",
+                  "Day",
+                  "Slot",
+                  "Start",
+                  "End",
+                ].includes(k)
+                  ? "field short"
+                  : "field"
+              }
+            >
               {!["PE", "Active"].includes(k) && (
                 <label htmlFor={k}>
                   {title}

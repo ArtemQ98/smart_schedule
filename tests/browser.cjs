@@ -74,15 +74,98 @@ const { chromium } = require("playwright-core");
       "«Новое название»",
     );
     assert.equal(await p.locator(".sheet thead th[scope=col]").count(), 6);
+    await button("Фильтры");
+    await p.getByLabel("Все курсы").selectOption({ index: 1 });
+    await button("Сбросить фильтры");
+    await button("Фильтры");
+    await p.locator(".dropdown summary").click();
+    const [download] = await Promise.all([
+      p.waitForEvent("download"),
+      button("CSV за день"),
+    ]);
+    assert.match(download.suggestedFilename(), /^Расписание-.*\.csv$/);
+    const sheetLayout = () =>
+      p
+        .locator(".sheet tr")
+        .evaluateAll((rows) =>
+          rows.map((row) =>
+            Array.from(
+              row.cells,
+              (cell) => (cell.querySelector(".subject-link") || cell).innerText,
+            ),
+          ),
+        );
+    const screenRows = await sheetLayout();
+    assert.match(screenRows[0][0], /РАСПИСАНИЕ УЧЕБНЫХ ЗАНЯТИЙ/);
+    assert.deepEqual(screenRows[1], [
+      "Специальность",
+      "Группа",
+      "№ пары",
+      "Наименование дисциплины",
+      "Преподаватель",
+      "Аудитория",
+    ]);
+    assert.ok(screenRows.slice(2).every((row) => row.length === 6));
+    const done = p.locator(".sheet .done-text").first();
+    assert.ok(await done.isVisible());
     await p.emulateMedia({ media: "print" });
+    assert.equal(await done.isVisible(), false);
     assert.equal(await p.locator("aside").isVisible(), false);
     assert.equal(await p.locator(".sheet table").isVisible(), true);
+    assert.deepEqual(await sheetLayout(), screenRows);
     await p.emulateMedia({ media: "screen" });
+    await p.setViewportSize({ width: 360, height: 800 });
+    assert.deepEqual(await sheetLayout(), screenRows);
+    assert.ok(
+      await p
+        .locator(".sheet")
+        .evaluate(
+          (el) =>
+            el.scrollWidth > el.clientWidth &&
+            getComputedStyle(el).overflowX === "auto",
+        ),
+    );
+    assert.equal(await p.locator("body").evaluate((el) => el.scrollWidth), 360);
+    await button("Меню");
+    await button("Учебные планы");
+    assert.equal(
+      await p
+        .locator(".records")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      true,
+    );
+    await button("Меню");
+    await button("Расписание");
+    await p.setViewportSize({ width: 1280, height: 900 });
     await p.locator(".subject-link").first().click();
     await p.locator("article").first().waitFor();
     await p.keyboard.press("Escape");
     await button("Вся неделя");
-    assert.equal(await p.locator(".grid article").count(), 19);
+    const dayIds = await p
+      .locator("section[id^=day-]")
+      .evaluateAll((nodes) => nodes.map((n) => n.id));
+    assert.deepEqual(
+      dayIds,
+      Array.from({ length: 6 }, (_, i) => "day-" + i),
+    );
+    assert.equal(
+      await p
+        .locator(".lesson-row")
+        .evaluateAll((rows) => new Set(rows.map((r) => r.dataset.lesson)).size),
+      19,
+    );
+    await p.emulateMedia({ media: "print" });
+    assert.equal(
+      await p
+        .locator(".sheet")
+        .nth(1)
+        .evaluate((el) => getComputedStyle(el).breakBefore),
+      "page",
+    );
+    await p.emulateMedia({ media: "screen" });
+    await p.locator(".sheet .subject-link").first().click();
+    await p.getByRole("dialog", { name: "Занятие" }).waitFor();
+    await p.keyboard.press("Escape");
     await button("Добавить пару");
     const day = p.locator("dialog #Day");
     const slot = p.locator("dialog #Slot");
