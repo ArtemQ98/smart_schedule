@@ -64,6 +64,8 @@ type Request struct {
 	Row                                           Row
 	Lesson                                        Lesson
 	Groups                                        []string
+	Date                                          string
+	IDs                                           []string
 }
 
 func must(e error) {

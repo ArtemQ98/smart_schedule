@@ -797,3 +797,11 @@ footer {
     border-top: 2pt solid black;
   }
 }
+
+.journal-review-list {
+  display: grid;
+  gap: 8px;
+  max-height: 46vh;
+  overflow: auto;
+  padding: 8px 4px;
+}

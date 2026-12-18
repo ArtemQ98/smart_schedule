@@ -62,6 +62,11 @@ func (s State) schedule(t *sql.Tx, a Request) {
 		}
 	case "approve":
 		check(w.Draft != nil && len(next) > 0, "Нет черновика")
+	case "confirm_day":
+		for _, l := range s.confirmableDay(w, a, time.Now()) {
+			exec(t, "insert into confirmed(id,week,lesson,actor) values($1,$2,$3,$4)", l.ID, a.Week, encode(l), s.Login)
+		}
+		return
 	case "confirm":
 		for _, l := range current(w) {
 			if l.ID == a.ID {
@@ -108,4 +113,54 @@ func (s State) schedule(t *sql.Tx, a Request) {
 			exec(t, "insert into occupied values($1,$2,$3,$4,$5)", a.Week, version, l.Day, l.Slot, k)
 		}
 	}
+}
+
+// Validate the whole selection before writing any hours. Repeating a
+// previously saved selection does not duplicate its confirmed hours.
+func (s State) confirmableDay(w Week, a Request, now time.Time) []Lesson {
+	check(len(a.IDs) > 0, "Выберите хотя бы одну проведённую пару")
+	found := false
+	for i := 0; i < 6; i++ {
+		found = found || a.Date == day(a.Week, i)
+	}
+	check(found, "Выберите день этой недели")
+	approved := map[string]Lesson{}
+	for _, l := range current(w) {
+		approved[l.ID] = l
+	}
+	draft := map[string]Lesson{}
+	for _, l := range w.Draft {
+		draft[l.ID] = l
+	}
+	e := s.newEngine(a.Week, w.Saturday)
+	core := map[int]string{}
+	for _, k := range e.rows["bells"] {
+		b := s.Rows[k]
+		if _, end, ok := bell(b); ok {
+			core[b.Number] = end
+		}
+	}
+	loc, err := time.LoadLocation("Europe/Moscow")
+	must(err)
+	todo := []Lesson{}
+	seen := map[string]bool{}
+	for _, id := range a.IDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		l, ok := approved[id]
+		check(ok && a.Date == day(a.Week, l.Day), "В списке есть занятие не из действующего расписания выбранного дня")
+		if _, done := s.Done[id]; done {
+			continue
+		}
+		if w.Draft != nil {
+			check(draft[id] == l, "Сначала согласуйте изменения этой пары в черновике")
+		}
+		when, err := time.ParseInLocation(time.DateOnly+" 15:04", a.Date+" "+core[l.Slot], loc)
+		check(err == nil, "Не найдено время окончания пары. Проверьте расписание звонков")
+		check(!now.Before(when), "Нельзя подтвердить пару, которая ещё не закончилась")
+		todo = append(todo, l)
+	}
+	return todo
 }

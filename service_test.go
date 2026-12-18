@@ -102,7 +102,9 @@ func TestDatabase(t *testing.T) {
 	var c *http.Cookie
 	var s State
 	call := func(a Request, status int) {
-		a.Week = mondayTest
+		if a.Week == "" {
+			a.Week = mondayTest
+		}
 		a.Rev = s.Rev
 		r := httptest.NewRequest("POST", "/api", strings.NewReader(encode(a)))
 		r.Header.Set("Content-Type", "application/json")
@@ -199,6 +201,29 @@ func TestDatabase(t *testing.T) {
 		t.Fatal(fmt.Sprint(s.Done))
 	}
 
+	// A historical published day for the desktop/web journal. Its synthetic
+	// lessons are distinct from the current scheduler fixture and each other.
+	const oldWeek = "2020-01-06"
+	batch := append([]Lesson(nil), ls[:5]...)
+	for i := range batch {
+		batch[i].ID = fmt.Sprintf("batch-%d", i)
+		batch[i].Day, batch[i].Slot = i/4, i%4+1
+	}
+	history := Week{History: []Version{{Lessons: batch, Actor: "office", At: "2020-01-06T16:30:00+03:00"}}}
+	_, err = db.Exec("insert into schedules values($1,$2)", oldWeek, encode(history))
+	must(err)
+	request := Request{Action: "confirm_day", Week: oldWeek, Date: oldWeek, IDs: []string{"batch-0", "batch-4"}}
+	call(request, 422)
+	ok(Request{Action: "read", Week: oldWeek})
+	if _, done := s.Done["batch-0"]; done {
+		t.Fatal("partial batch was saved")
+	}
+	request.IDs = []string{"batch-0", "batch-0"}
+	ok(request)
+	ok(request)
+	if len(s.Done) != 2 {
+		t.Fatalf("expected one confirmation saved by batch, got %d total", len(s.Done))
+	}
 	if path := os.Getenv("UI_TEST"); path != "" {
 		mux := http.NewServeMux()
 		mux.HandleFunc("/api", api)

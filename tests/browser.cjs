@@ -91,9 +91,9 @@ const { chromium } = require("playwright-core");
     await day.selectOption("4");
     assert.equal(await slot.inputValue(), "");
     assert.deepEqual(
-      await slot.locator('option:not([value=""])').evaluateAll(
-        (options) => options.map((option) => option.value),
-      ),
+      await slot
+        .locator('option:not([value=""])')
+        .evaluateAll((options) => options.map((option) => option.value)),
       ["1", "2", "3"],
     );
     await slot.selectOption("3");
@@ -113,7 +113,9 @@ const { chromium } = require("playwright-core");
     assert.equal(await sidebar.evaluate((el) => el.scrollTop), 0);
     await p.mouse.move(sidebarBox.x + 30, sidebarBox.y + 35);
     await p.mouse.wheel(0, 240);
-    await p.waitForFunction(() => document.querySelector("aside").scrollTop > 0);
+    await p.waitForFunction(
+      () => document.querySelector("aside").scrollTop > 0,
+    );
     assert.equal(await main.evaluate((el) => el.scrollTop), mainScroll);
     assert.equal(await p.evaluate(() => window.scrollY), 0);
     await button("Журнал занятий");
@@ -121,6 +123,26 @@ const { chromium } = require("playwright-core");
     await p.getByText("Проведено", { exact: true }).first().waitFor();
     await p.setViewportSize({ width: 390, height: 844 });
     assert.equal(await p.locator("body").evaluate((el) => el.scrollWidth), 390);
+    await p.setViewportSize({ width: 1280, height: 900 });
+    await p.locator("input[type=date]").fill("2020-01-06");
+    const startBatch = p.getByRole("button", {
+      name: "Подтвердить проведённые пары за день",
+    });
+    await startBatch.click();
+    const batch = p.getByRole("dialog", { name: "Подтвердить пары за день" });
+    assert.equal(await batch.getByRole("checkbox").count(), 3);
+    await batch.getByRole("checkbox").first().uncheck();
+    await batch.getByText("Выбрано: 2 из 3").waitFor();
+    await batch
+      .getByRole("button", { name: "Подтвердить выбранные пары" })
+      .click();
+    await p
+      .getByRole("status")
+      .filter({ hasText: "Пары за день подтверждены" })
+      .waitFor();
+    await startBatch.click();
+    assert.equal(await batch.getByRole("checkbox").count(), 1);
+    await batch.getByRole("button", { name: "Отмена" }).click();
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

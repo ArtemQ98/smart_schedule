@@ -32,6 +32,19 @@ function monday(v) {
 }
 const initial = monday(new Date().toLocaleDateString("sv-SE"));
 const fmt = (d) => new Date(d).toLocaleString("ru-RU");
+const moscowClock = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Moscow",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+function lessonEndOn(date, bell) {
+  const end = bell?.Name.match(/^\d{2}:\d{2}[-–](\d{2}:\d{2})$/)?.[1];
+  return end && date + " " + end;
+}
 const college = "Технический колледж имени С. И. Мосина";
 export default function App() {
   const mainRef = useRef(null);
@@ -39,6 +52,8 @@ export default function App() {
     [error, fail] = useState(""),
     [notice, notify] = useState(""),
     [reveal, toggle] = useState(false);
+  const [dayReview, reviewDay] = useState(null);
+  const [currentTime, setCurrentTime] = useState(() => Date.now());
   const [generation, configure] = useState(false),
     [lesson, inspect] = useState(null),
     [filters, expand] = useState(false);
@@ -84,6 +99,12 @@ export default function App() {
         {notice}
       </div>
     ) : null;
+  useEffect(() => {
+    if (page !== "journal") return;
+    setCurrentTime(Date.now());
+    const timer = setInterval(() => setCurrentTime(Date.now()), 15000);
+    return () => clearInterval(timer);
+  }, [page]);
   async function send(a = {}, w = week) {
     if (a.Action === "login" && a.Login === "demo") w = "2026-12-14";
     fail("");
@@ -110,6 +131,7 @@ export default function App() {
       const next = await res.json();
       set(next);
       configure(false);
+      reviewDay(null);
       inspect(null);
       edit(null);
       if (w !== week) setSheetDay(null);
@@ -121,7 +143,12 @@ export default function App() {
         go("schedule");
         pick([]);
         show("");
-      } else if (a.Action && a.Action !== "login") notify("Сохранено");
+      } else if (a.Action && a.Action !== "login")
+        notify(
+          a.Action === "confirm_day"
+            ? "Пары за день подтверждены"
+            : "Сохранено",
+        );
     } catch (e) {
       fail(e.message);
       if (!data) set(null);
@@ -443,6 +470,34 @@ export default function App() {
     );
     const bells = active("bells").sort((a, b) => a.Number - b.Number);
     const confirmed = (l) => !!data.Done[l.ID];
+    const journalDate = daily ? shift(week, dayIndex) : null;
+    const draftLessons = new Map((w.Draft ?? []).map((l) => [l.ID, l]));
+    const eligible =
+      journal && office && daily
+        ? lessons
+            .filter((l) => {
+              if (l.Day !== dayIndex || confirmed(l)) return false;
+              const revised = draftLessons.get(l.ID);
+              if (
+                draft &&
+                !Object.keys(l).every((key) => l[key] === revised?.[key])
+              )
+                return false;
+              const end = lessonEndOn(
+                journalDate,
+                bells.find((b) => b.Number === l.Slot),
+              );
+              return end && end <= moscowClock.format(currentTime);
+            })
+            .sort(
+              (a, b) =>
+                a.Slot - b.Slot ||
+                groupNames(a).localeCompare(groupNames(b), "ru"),
+            )
+        : [];
+    const selectedForDay = eligible.filter((l) =>
+      dayReview?.ids.includes(l.ID),
+    );
     const singleDays = active("groups").flatMap((g) =>
       days.flatMap((d, i) =>
         lessons.filter(
@@ -709,6 +764,117 @@ export default function App() {
             Вся неделя
           </Button>
         </div>
+        {journal && office && (
+          <div className="bar tools">
+            {daily ? (
+              <>
+                <Button
+                  type="primary"
+                  disabled={eligible.length === 0}
+                  onClick={() => {
+                    fail("");
+                    reviewDay({
+                      date: journalDate,
+                      ids: eligible.map((l) => l.ID),
+                    });
+                  }}
+                >
+                  Подтвердить проведённые пары за день
+                </Button>
+                {eligible.length === 0 && (
+                  <small>
+                    Нет завершившихся неподтверждённых пар в действующем
+                    расписании.
+                  </small>
+                )}
+              </>
+            ) : (
+              <small>Выберите день, чтобы подтвердить пары за него.</small>
+            )}
+          </div>
+        )}
+        {dayReview && dayReview.date === journalDate && journal && (
+          <Dialog
+            title="Подтвердить пары за день"
+            close={() => {
+              if (busy) return;
+              reviewDay(null);
+              fail("");
+            }}
+          >
+            <p>
+              {journalDate.split("-").reverse().join(".")} · все группы. Сними
+              отметки с отменённых или перенесённых занятий. Будущих и уже
+              подтверждённых пар здесь нет.
+            </p>
+            <div className="bar">
+              <strong>
+                Выбрано: {selectedForDay.length} из {eligible.length}
+              </strong>
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  reviewDay({
+                    ...dayReview,
+                    ids:
+                      selectedForDay.length === eligible.length
+                        ? []
+                        : eligible.map((l) => l.ID),
+                  })
+                }
+              >
+                {selectedForDay.length === eligible.length
+                  ? "Снять все отметки"
+                  : "Отметить все"}
+              </Button>
+            </div>
+            <div className="journal-review-list">
+              {eligible.map((l) => (
+                <Checkbox
+                  key={l.ID}
+                  disabled={busy}
+                  checked={dayReview.ids.includes(l.ID)}
+                  onChange={(e) =>
+                    reviewDay({
+                      ...dayReview,
+                      ids: e.target.checked
+                        ? [...dayReview.ids, l.ID]
+                        : dayReview.ids.filter((id) => id !== l.ID),
+                    })
+                  }
+                >
+                  {l.Slot} · {bells.find((b) => b.Number === l.Slot)?.Name} ·{" "}
+                  {groupNames(l)} · {name(rows[l.Plan].Subject)}
+                </Checkbox>
+              ))}
+            </div>
+            {error && <p role="alert">{error}</p>}
+            <footer>
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  reviewDay(null);
+                  fail("");
+                }}
+              >
+                Отмена
+              </Button>
+              <Button
+                type="primary"
+                disabled={!selectedForDay.length || busy}
+                onClick={() =>
+                  send({
+                    Action: "confirm_day",
+                    Date: dayReview.date,
+                    IDs: selectedForDay.map((l) => l.ID),
+                  })
+                }
+              >
+                {busy ? "Подтверждаю…" : "Подтвердить выбранные пары"}
+              </Button>
+            </footer>
+          </Dialog>
+        )}
         <div className="bar tools">
           {daily && (
             <>
