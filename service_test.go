@@ -41,11 +41,19 @@ func TestStreams(t *testing.T) {
 	l := ls[0]
 	l.ID = ""
 	l.Day = 4
-	l.Slot = 4
-	if s.newEngine(mondayTest, false).valid(l) == "" {
-		t.Fatal("Friday")
+	friday := fixture() // The two-period stream fixture above closes this date.
+	l.Slot = 3
+	if msg := friday.newEngine(mondayTest, false).valid(l); msg != "" {
+		t.Fatalf("Friday 14:00 must be allowed: %s", msg)
+	}
+	for _, n := range []int{4, 5} {
+		l.Slot = n
+		if friday.newEngine(mondayTest, false).valid(l) == "" {
+			t.Fatalf("Friday slot %d ends after 14:00", n)
+		}
 	}
 	l.Day = 2
+	l.Slot = 4
 	for _, change := range []struct {
 		k string
 		x Row
