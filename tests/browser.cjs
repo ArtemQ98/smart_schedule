@@ -17,6 +17,30 @@ const { chromium } = require("playwright-core");
       await p.getByText("Планирование").first().waitFor();
     };
     await login("office");
+    await button("Обучение");
+    await button("Пройти обучение");
+    const next = p.getByRole("button", {
+      name: "Следующий раздел",
+      exact: true,
+    });
+    assert.equal(await next.isEnabled(), true);
+    assert.equal(await p.locator(".training fieldset").count(), 0);
+    await next.click();
+    await p.getByRole("heading", { name: "Подготовка справочников" }).waitFor();
+    await button("Открыть «Группы»");
+    await p.getByRole("heading", { name: "Группы" }).waitFor();
+    await button("Обучение");
+    await button("Продолжить обучение");
+    await p.getByRole("heading", { name: "Подготовка справочников" }).waitFor();
+    for (let i = 1; i < 7; i++) await next.click();
+    await button("Завершить обучение");
+    await p.getByRole("heading", { name: "Обучение пройдено" }).waitFor();
+    await button("Пройти обучение заново");
+    await p.getByRole("heading", { name: "Знакомство с программой" }).waitFor();
+    assert.equal(
+      await p.locator(".training progress").getAttribute("value"),
+      "0",
+    );
     await button("Группы");
     await button("Добавить");
     await p.locator("#Number").fill("4");

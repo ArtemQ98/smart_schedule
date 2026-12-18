@@ -3,6 +3,7 @@ import { Dialog, Select, Checkbox } from "./controls";
 export const days = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 export const formats = ["Одиночное", "Поток", "Практика"];
 export const sections = {
+  Помощь: { training: "Обучение" },
   Планирование: {
     schedule: "Расписание",
     journal: "Журнал занятий",
