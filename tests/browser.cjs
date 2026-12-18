@@ -83,6 +83,24 @@ const { chromium } = require("playwright-core");
     await p.keyboard.press("Escape");
     await button("Вся неделя");
     assert.equal(await p.locator(".grid article").count(), 19);
+    await button("Добавить пару");
+    const day = p.locator("dialog #Day");
+    const slot = p.locator("dialog #Slot");
+    await day.selectOption("3");
+    await slot.selectOption("4");
+    await day.selectOption("4");
+    assert.equal(await slot.inputValue(), "");
+    assert.deepEqual(
+      await slot.locator('option:not([value=""])').evaluateAll(
+        (options) => options.map((option) => option.value),
+      ),
+      ["1", "2", "3"],
+    );
+    await slot.selectOption("3");
+    await day.selectOption("3");
+    assert.equal(await slot.inputValue(), "3");
+    assert.equal(await slot.locator('option[value="5"]').count(), 1);
+    await p.keyboard.press("Escape");
     await p.setViewportSize({ width: 1280, height: 440 });
     const main = p.locator("main");
     const sidebar = p.locator("aside");
