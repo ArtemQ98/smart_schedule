@@ -29,6 +29,7 @@ func fixture() State {
 }
 func TestStreams(t *testing.T) {
 	s := fixture()
+	s.Rows["closed"] = Row{Kind: "calendar", Start: "2026-12-22", End: "2026-12-25"}
 	e := s.newEngine(mondayTest, false)
 	ls := e.generate(nil, []string{"A", "B"})
 	if len(ls) != 2 || len(s.resources(ls[0])) != 5 {
