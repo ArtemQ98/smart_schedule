@@ -8,25 +8,30 @@ import (
 	"time"
 )
 
+const preferredEnd = "15:50"
+
 type demand struct{ k, f string }
 type engine struct {
 	State
-	week     string
-	sat      bool
-	days     [6]string
-	rows     map[string][]string
-	left     map[demand]int
-	taken    map[string]bool
-	daily    map[string]int
-	count    map[demand]int
-	lessons  []Lesson
-	deadline time.Time
-	reserved map[demand]int
-	cache    map[demand][]choice
+	week      string
+	sat       bool
+	days      [6]string
+	rows      map[string][]string
+	left      map[demand]int
+	taken     map[string]bool
+	daily     map[string]int
+	count     map[demand]int
+	lessons   []Lesson
+	deadline  time.Time
+	expired   bool
+	earlyOnly bool
+	lateSlots [6]bool
+	reserved  map[demand]int
+	cache     map[demand][]choice
 }
 
 func (s State) newEngine(w string, sat bool) *engine {
-	e := &engine{State: s, week: w, sat: sat, rows: map[string][]string{}, left: map[demand]int{}, taken: map[string]bool{}, daily: map[string]int{}, count: map[demand]int{}, deadline: time.Now().Add(6 * time.Second)}
+	e := &engine{State: s, week: w, sat: sat, rows: map[string][]string{}, left: map[demand]int{}, taken: map[string]bool{}, daily: map[string]int{}, count: map[demand]int{}}
 	e.reserved = map[demand]int{}
 	e.cache = map[demand][]choice{}
 	// A draft and the active version of the same week describe alternatives.
@@ -63,6 +68,12 @@ func (s State) newEngine(w string, sat bool) *engine {
 	}
 	for _, keys := range e.rows {
 		sort.Strings(keys)
+	}
+	for _, k := range e.rows["bells"] {
+		x := e.Rows[k]
+		if _, end, ok := bell(x); ok {
+			e.lateSlots[x.Number] = end > preferredEnd
+		}
 	}
 	return e
 }
@@ -314,6 +325,9 @@ func (e *engine) options(a demand) []choice {
 						break
 					}
 					score := n
+					if e.lateSlots[n] {
+						score += 1000
+					}
 					for _, k := range l.plans() {
 						p := e.Rows[k]
 						v := e.daily[e.days[d]+p.Group]
@@ -343,6 +357,9 @@ func (e *engine) options(a demand) []choice {
 // Cache candidates against immutable bookings. Each branch rechecks only
 // mutable occupancy, daily limits and remaining demand.
 func (e *engine) possible(l Lesson) bool {
+	if e.earlyOnly && e.lateSlots[l.Slot] {
+		return false
+	}
 	if l.Peer != "" && e.left[demand{l.Peer, flow}] < 1 {
 		return false
 	}
@@ -360,14 +377,15 @@ func (e *engine) possible(l Lesson) bool {
 	return true
 }
 func (e *engine) search(groups []string) bool {
+	if time.Now().After(e.deadline) {
+		e.expired = true
+		return false
+	}
 	var best []choice
 	bestN := 1
 	for a, n := range e.left {
 		if n <= 0 {
 			continue
-		}
-		if time.Now().After(e.deadline) {
-			panic("Лимит поиска исчерпан. Попробуйте частичный расчёт или измените ограничения.")
 		}
 		count := 0
 		for _, c := range e.cache[a] {
@@ -417,6 +435,9 @@ func (e *engine) search(groups []string) bool {
 		e.mark(l, -1)
 		for _, k := range l.plans() {
 			e.left[demand{k, l.Format}]++
+		}
+		if e.expired {
+			return false
 		}
 	}
 	return false
@@ -472,7 +493,34 @@ func (e *engine) generate(base []Lesson, groups []string) []Lesson {
 		e.cache[a] = e.options(a)
 		check(len(e.cache[a]) > 0, label+": нет вариантов. Проверьте доступность, состав потока и аудитории.")
 	}
-	check(e.search(groups), fmt.Sprintf("Не удалось разместить нагрузку (%d пар групп). Проверьте доступность, аудитории, потоки и дневные лимиты.", total))
+	// A low slot score alone doesn't prevent a late lesson from being used
+	// to complete a partially filled day. Try a complete early schedule
+	// first, preserving immutable lessons, and give the fallback its own budget.
+	earlyPossible, hasLate := true, false
+	for _, choices := range e.cache {
+		early := false
+		for _, c := range choices {
+			if e.lateSlots[c.Slot] {
+				hasLate = true
+			} else {
+				early = true
+			}
+		}
+		earlyPossible = earlyPossible && early
+	}
+	found := false
+	if earlyPossible && hasLate {
+		e.earlyOnly = true
+		e.deadline = time.Now().Add(1500 * time.Millisecond)
+		found = e.search(groups)
+	}
+	if !found {
+		e.earlyOnly, e.expired = false, false
+		e.deadline = time.Now().Add(6 * time.Second)
+		found = e.search(groups)
+		check(!e.expired, "Лимит поиска исчерпан. Попробуйте частичный расчёт или измените ограничения.")
+	}
+	check(found, fmt.Sprintf("Не удалось разместить нагрузку (%d пар групп). Проверьте доступность, аудитории, потоки и дневные лимиты.", total))
 	for i := range e.lessons {
 		if e.lessons[i].ID == "" {
 			e.lessons[i].ID = id()
