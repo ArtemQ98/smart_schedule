@@ -1,5 +1,5 @@
 import DaySheet, { makeSheet, csvRows } from "./DaySheet";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Confirm, Select, Dialog, Records } from "./controls";
 import logo from "./college.png";
 import { Printer, Menu, Maximize2, Minimize2, Eye, EyeOff } from "lucide-react";
@@ -33,6 +33,7 @@ const initial = monday(new Date().toLocaleDateString("sv-SE"));
 const fmt = (d) => new Date(d).toLocaleString("ru-RU");
 const college = "Технический колледж имени С. И. Мосина";
 export default function App() {
+  const mainRef = useRef(null);
   const [menu, toggleMenu] = useState(false),
     [error, fail] = useState(""),
     [notice, notify] = useState(""),
@@ -207,6 +208,7 @@ export default function App() {
     go(k);
     toggleMenu(false);
     fail("");
+    mainRef.current?.scrollTo(0, 0);
     window.scrollTo(0, 0);
     search("");
     view(-1);
@@ -939,7 +941,7 @@ export default function App() {
           </nav>
         ))}
       </aside>
-      <main>
+      <main ref={mainRef}>
         <header>
           <h1>{titles[page]}</h1>
           <Button icon={<RefreshCw size={17} />} onClick={() => send()}>
