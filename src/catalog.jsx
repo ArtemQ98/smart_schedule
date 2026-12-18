@@ -1,14 +1,5 @@
-import React from "react";
-import {
-  Button,
-  Form,
-  Input,
-  InputNumber,
-  Modal,
-  Select,
-  Switch,
-  Checkbox,
-} from "antd";
+import React, { useState } from "react";
+import { Dialog, Select, Checkbox } from "./controls";
 export const days = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 export const formats = ["Одиночное", "Поток", "Практика"];
 export const sections = {
@@ -117,7 +108,7 @@ const hints = {
     "Преподаватель и часы используются в шаблоне. Постоянные пары групп задаются в разделе «Постоянные потоки» после создания планов.",
   plans:
     "Для одиночной дисциплины оставьте оба поля форматов нулевыми. Для потоков их сумма должна совпасть с часами за семестр.",
-  copy: "Оставьте исходную группу и семестр пустыми для шаблона MVP. Проверьте форматы после копирования.",
+  copy: "Оставьте исходную группу и семестр пустыми для стандартного шаблона. Проверьте форматы после копирования.",
   availability:
     "Для преподавателей университета отметьте доступное время на эту неделю.",
   requirements:
@@ -143,15 +134,33 @@ export function display(k, v, rows) {
   if (typeof v === "boolean") return v ? "Да" : "Нет";
   return v ?? "—";
 }
-export function Editor({ data, model, close, submit, week, busy }) {
+export function Editor({ data, model, close, submit, week, busy, error }) {
   const { kind, row } = model,
     rows = data.Rows;
-  const [form] = Form.useForm();
-  const course = Form.useWatch("Number", form);
-  const letter = (Form.useWatch("Letter", form) || "").trim().toLowerCase();
-  const code = rows[Form.useWatch("Specialty", form)]?.Code;
-  const mode = Form.useWatch("Format", form),
-    plan = Form.useWatch("Plan", form);
+  const initial = {
+    Flow: 0,
+    Practice: 0,
+    Active: true,
+    Week: week,
+    Role: "office",
+    Mode: "Одиночное",
+    Category: "Штатный",
+    ...row,
+    Slots: row.Slots?.split(",").filter(Boolean) || [],
+  };
+  const [values, set] = useState(initial);
+  const [queries, update] = useState({});
+  const course = values.Number,
+    letter = (values.Letter || "").trim().toLowerCase(),
+    code = rows[values.Specialty]?.Code;
+  const mode = values.Format,
+    plan = values.Plan;
+  const change = (k, value) =>
+    set((prev) => ({
+      ...prev,
+      [k]: value,
+      ...(k === "Plan" ? { Peer: "" } : {}),
+    }));
   const p = rows[plan];
   const list = (k) =>
     Object.entries(rows).filter(([, x]) => !x.Archived && x.Kind === k);
@@ -161,8 +170,33 @@ export function Editor({ data, model, close, submit, week, busy }) {
     Format: formats,
     Role: ["office", "admin"],
   };
-  function control(k) {
-    if (k === "Letter") return <Input maxLength={1} placeholder="а" />;
+  function control(k, required) {
+    const value = values[k];
+    const props = {
+      id: k,
+      value: value ?? "",
+      required,
+      onChange: (e) => change(k, e.target.value),
+    };
+    const choose = (options) => (
+      <Select
+        id={k}
+        required={required}
+        value={value}
+        onChange={(v) => change(k, v ?? "")}
+        options={options}
+        placeholder={required ? "Выберите из списка" : "Не выбрано"}
+      />
+    );
+    if (k === "Letter")
+      return (
+        <input
+          {...props}
+          pattern="[а-яА-ЯёЁa-zA-Z]"
+          maxLength={1}
+          placeholder="а"
+        />
+      );
     if (refs[k]) {
       let items = list(refs[k]);
       if (k === "Plan" && kind === "pairs")
@@ -185,76 +219,113 @@ export function Editor({ data, model, close, submit, week, busy }) {
                   [pair.Plan, pair.Peer].includes(i),
               )),
         );
+      const all = items
+        .map(([value]) => ({ value, label: display(k, value, rows) }))
+        .sort((a, b) => a.label.localeCompare(b.label, "ru"));
+      const q = queries[k] || "";
       return (
-        <Select
-          showSearch={{ optionFilterProp: "label" }}
-          allowClear
-          options={items.map(([value]) => ({
-            value,
-            label: display(k, value, rows),
-          }))}
-        />
+        <>
+          {all.length > 12 && (
+            <input
+              type="search"
+              aria-label={"Поиск: " + labels[k]}
+              placeholder="Поиск по списку"
+              value={q}
+              onChange={(e) => update({ ...queries, [k]: e.target.value })}
+            />
+          )}
+          {choose(
+            all.filter(
+              (x) =>
+                x.value === value ||
+                x.label.toLowerCase().includes(q.toLowerCase()),
+            ),
+          )}
+        </>
       );
     }
     if (options[k])
-      return (
-        <Select
-          options={options[k].map((value) => ({
-            value,
-            label: display(k, value, rows),
-          }))}
-        />
+      return choose(
+        options[k].map((value) => ({ value, label: display(k, value, rows) })),
       );
     if (k === "Day")
-      return (
-        <Select options={days.map((label, value) => ({ label, value }))} />
-      );
+      return choose(days.map((label, value) => ({ label, value })));
     if (k === "Slot")
-      return (
-        <Select
-          options={list("bells").map(([, x]) => ({
+      return choose(
+        list("bells")
+          .map(([, x]) => ({
             label: x.Number + " · " + x.Name,
             value: x.Number,
-          }))}
-        />
+          }))
+          .sort((a, b) => a.value - b.value),
       );
     if (["Number", "Size", "Hours", "Weekly", "Flow", "Practice"].includes(k))
-      return <InputNumber min={kind === "groups" ? 1 : 0} precision={0} />;
-    if (["Active", "PE"].includes(k)) return <Switch />;
-    if (k === "Slots")
       return (
-        <Checkbox.Group>
-          {days.map((d, i) => (
-            <div key={d}>
-              {d}{" "}
-              {[0, 1, 2, 3, 4].map((n) => (
-                <Checkbox key={n} value={i + "-" + n}>
-                  {n + 1}
-                </Checkbox>
-              ))}
-            </div>
-          ))}
-        </Checkbox.Group>
+        <input
+          {...props}
+          type="number"
+          min={kind === "groups" ? 1 : 0}
+          onChange={(e) =>
+            change(
+              k,
+              e.target.value === "" ? undefined : Number(e.target.value),
+            )
+          }
+        />
       );
-    if (k === "Password") return <Input.Password autoComplete="new-password" />;
+    if (["Active", "PE"].includes(k))
+      return (
+        <Checkbox
+          id={k}
+          checked={!!value}
+          onChange={(e) => change(k, e.target.checked)}
+        >
+          {labels[k]}
+        </Checkbox>
+      );
+    if (k === "Slots")
+      return days.map((d, i) => (
+        <div className="slots" key={d}>
+          <b>{d}</b>
+          {[1, 2, 3, 4, 5].map((n) => {
+            const key = i + "-" + (n - 1);
+            return (
+              <Checkbox
+                key={n}
+                checked={value.includes(key)}
+                onChange={(e) =>
+                  change(
+                    k,
+                    e.target.checked
+                      ? [...value, key]
+                      : value.filter((x) => x !== key),
+                  )
+                }
+              >
+                {n}
+              </Checkbox>
+            );
+          })}
+        </div>
+      ));
+    if (k === "Password")
+      return (
+        <input
+          {...props}
+          type="password"
+          autoComplete="new-password"
+          minLength={10}
+          required={!row.Login}
+        />
+      );
     return (
-      <Input
+      <input
+        {...props}
         disabled={k === "Login" && !!row.Login}
         type={["Week", "Start", "End"].includes(k) ? "date" : "text"}
       />
     );
   }
-  const initial = {
-    Flow: 0,
-    Practice: 0,
-    Active: true,
-    Week: week,
-    Role: "office",
-    Mode: "Одиночное",
-    Category: "Штатный",
-    ...row,
-    Slots: row.Slots?.split(",").filter(Boolean) || [],
-  };
   function finish(v) {
     if (v.Slots) v.Slots = v.Slots.join(",");
     if (kind === "lesson" && v.Format !== "Поток") v.Peer = "";
@@ -271,90 +342,87 @@ export function Editor({ data, model, close, submit, week, busy }) {
         .join(" · ");
     submit({ Action: "save", ID: row.ID, Row: { ...row, ...v, Kind: kind } });
   }
+  const tokens = fields[kind].split(" ");
   return (
-    <Modal
-      open
-      onCancel={close}
+    <Dialog
       title={
         titles[kind] || (kind === "copy" ? "Копирование плана" : "Занятие")
       }
-      onOk={() => form.submit()}
-      confirmLoading={busy}
-      okText="Сохранить"
-      cancelText="Отмена"
+      close={close}
     >
-      <p>{hints[kind]}</p>
-      <Form
-        layout="vertical"
-        form={form}
-        initialValues={initial}
-        onFinish={finish}
+      {hints[kind] && <p>{hints[kind]}</p>}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const record = {};
+          for (const token of tokens) {
+            const k = token.replace("?", "");
+            record[k] = values[k];
+          }
+          finish(record);
+        }}
       >
-        {fields[kind].split(" ").map((token) => {
+        {tokens.map((token) => {
           const k = token.replace("?", "");
-          if (kind === "groups" && k === "Name")
-            return (
-              <Form.Item key={k} label="Название группы">
-                <Input
-                  readOnly
-                  value={course && code ? course + letter + "-" + code : ""}
-                  placeholder="Выберите курс и специальность"
-                />
-              </Form.Item>
-            );
           if (k === "Peer" && kind === "lesson" && mode !== "Поток")
             return null;
+          const title =
+            kind === "groups"
+              ? {
+                  Number: "Курс",
+                  Size: "Численность",
+                  Name: "Название группы",
+                }[k] || labels[k]
+              : kind === "specialties" && k === "Name"
+                ? "Наименование"
+                : labels[k];
+          const required = !token.endsWith("?") || k === "Peer";
           return (
-            <Form.Item
-              key={k}
-              name={k}
-              label={
-                kind === "specialties" && k === "Name"
-                  ? "Наименование"
-                  : kind === "groups" && k === "Number"
-                    ? "Курс"
-                    : kind === "groups" && k === "Size"
-                      ? "Численность"
-                      : labels[k]
-              }
-              valuePropName={["Active", "PE"].includes(k) ? "checked" : "value"}
-              rules={[
-                ...(k === "Letter"
-                  ? [
-                      {
-                        pattern: /^[а-яёa-z]?$/i,
-                        message: "Введите одну букву",
-                      },
-                    ]
-                  : []),
-                {
-                  required:
-                    (!token.endsWith("?") &&
-                      !["Slots", "PE", "Active"].includes(k)) ||
-                    k === "Peer",
-                  message: "Заполните поле",
-                },
-              ]}
-            >
-              {control(k)}
-            </Form.Item>
+            <div key={k} className="field">
+              {!["PE", "Active"].includes(k) && (
+                <label htmlFor={k}>
+                  {title}
+                  {!required && !(k === "Password" && !row.Login) && (
+                    <small> (необязательно)</small>
+                  )}
+                </label>
+              )}
+              {kind === "groups" && k === "Name" ? (
+                <input
+                  id={k}
+                  readOnly
+                  placeholder="Выберите курс и специальность"
+                  value={course && code ? course + letter + "-" + code : ""}
+                />
+              ) : (
+                control(k, required)
+              )}
+            </div>
           );
         })}
         {kind === "availability" && (
-          <Button
+          <button
+            type="button"
             onClick={() =>
-              form.setFieldValue(
+              change(
                 "Slots",
-                rows[form.getFieldValue("Teacher")]?.Slots?.split(",").filter(
-                  Boolean,
-                ) || [],
+                rows[values.Teacher]?.Slots?.split(",").filter(Boolean) || [],
               )
             }
           >
-            Взять пример из MVP
-          </Button>
+            Заполнить по образцу
+          </button>
         )}
-      </Form>
-    </Modal>
+        {error && <p role="alert">{error}</p>}
+        <footer>
+          <button type="button" onClick={close}>
+            Отмена
+          </button>
+          <button type="submit" className="primary" disabled={busy}>
+            Сохранить
+          </button>
+        </footer>
+      </form>
+    </Dialog>
   );
 }

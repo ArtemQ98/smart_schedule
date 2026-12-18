@@ -21,8 +21,7 @@ const { chromium } = require("playwright-core");
     await button("Добавить");
     await p.locator("#Number").fill("4");
     await p.locator("#Letter").fill("А");
-    await p.locator("#Specialty").click();
-    await p.keyboard.press("Enter");
+    await p.locator("#Specialty").selectOption({ index: 1 });
     await p.locator("#Size").fill("23");
     await p
       .locator("input[readonly]")
@@ -31,9 +30,7 @@ const { chromium } = require("playwright-core");
       .waitFor();
     assert.equal(
       await p
-        .locator(
-          '.ant-modal input[placeholder="Выберите курс и специальность"]',
-        )
+        .locator('dialog input[placeholder="Выберите курс и специальность"]')
         .inputValue(),
       "4а-090207",
     );
@@ -59,7 +56,7 @@ const { chromium } = require("playwright-core");
     await p.emulateMedia({ media: "screen" });
     await p.locator(".subject-link").first().click();
     await p.locator("article").first().waitFor();
-    await p.mouse.click(1, 1);
+    await p.keyboard.press("Escape");
     await button("Вся неделя");
     assert.equal(await p.locator(".grid article").count(), 19);
     await button("Журнал занятий");

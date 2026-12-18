@@ -1,5 +1,4 @@
 import React from "react";
-import { Popover } from "antd";
 
 export function makeSheet({
   date,
@@ -104,7 +103,7 @@ export function csvRows({ heading, academic, note, blocks }) {
     ),
   ];
 }
-export default function DaySheet({ sheet, card, confirmed, compact }) {
+export default function DaySheet({ sheet, inspect, confirmed, compact }) {
   const { heading, academic, note, blocks } = sheet;
   const header = (
     <>
@@ -121,7 +120,7 @@ export default function DaySheet({ sheet, card, confirmed, compact }) {
       {blocks.length ? (
         <table>
           <colgroup>
-            {[22, 10, 11, 33, 15, 9].map((w) => (
+            {[20, 11, 11, 32, 15, 11].map((w) => (
               <col key={w} style={{ width: w + "%" }} />
             ))}
           </colgroup>
@@ -144,17 +143,16 @@ export default function DaySheet({ sheet, card, confirmed, compact }) {
                   {cells.map((v, i) => (
                     <td key={columns[i]}>
                       {i === 3 && !l.note ? (
-                        <Popover trigger="click" content={card(l)}>
-                          <button
-                            className="subject-link"
-                            title="Открыть занятие"
-                          >
-                            {v}
-                            {confirmed(l) && (
-                              <span className="checkmark"> ✓</span>
-                            )}
-                          </button>
-                        </Popover>
+                        <button
+                          className="subject-link"
+                          onClick={() => inspect(l)}
+                          title="Открыть занятие"
+                        >
+                          {v}
+                          {confirmed(l) && (
+                            <span className="checkmark"> ✓</span>
+                          )}
+                        </button>
                       ) : (
                         v
                       )}
