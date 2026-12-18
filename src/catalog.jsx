@@ -1,6 +1,14 @@
 import React, { useState } from "react";
 import { Dialog, Select, Checkbox } from "./controls";
 export const days = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
+const friday = 4;
+const fridayEnd = "14:00";
+
+function fitsDay(bell, day) {
+  if (day !== friday) return true;
+  const end = bell.Name.match(/^\d{2}:\d{2}[-–](\d{2}:\d{2})$/)?.[1];
+  return !!end && end <= fridayEnd;
+}
 export const formats = ["Одиночное", "Поток", "Практика"];
 export const sections = {
   Планирование: {
@@ -155,11 +163,19 @@ export function Editor({ data, model, close, submit, week, busy, error }) {
     code = rows[values.Specialty]?.Code;
   const mode = values.Format,
     plan = values.Plan;
+  const bellList = Object.values(rows).filter(
+    (x) => x.Kind === "bells" && !x.Archived,
+  );
+  const hasSlot = (day, slot) =>
+    bellList.some((bell) => bell.Number === slot && fitsDay(bell, day));
   const change = (k, value) =>
     set((prev) => ({
       ...prev,
       [k]: value,
       ...(k === "Plan" ? { Peer: "" } : {}),
+      ...(kind === "lesson" && k === "Day" && !hasSlot(value, prev.Slot)
+        ? { Slot: "" }
+        : {}),
     }));
   const p = rows[plan];
   const list = (k) =>
@@ -171,7 +187,8 @@ export function Editor({ data, model, close, submit, week, busy, error }) {
     Role: ["office", "admin"],
   };
   function control(k, required) {
-    const value = values[k];
+    const value =
+      k === "Slot" && !hasSlot(values.Day, values.Slot) ? "" : values[k];
     const props = {
       id: k,
       value: value ?? "",
@@ -252,8 +269,9 @@ export function Editor({ data, model, close, submit, week, busy, error }) {
       return choose(days.map((label, value) => ({ label, value })));
     if (k === "Slot")
       return choose(
-        list("bells")
-          .map(([, x]) => ({
+        bellList
+          .filter((bell) => fitsDay(bell, values.Day))
+          .map((x) => ({
             label: x.Number + " · " + x.Name,
             value: x.Number,
           }))
@@ -351,6 +369,9 @@ export function Editor({ data, model, close, submit, week, busy, error }) {
       close={close}
     >
       {hints[kind] && <p>{hints[kind]}</p>}
+      {kind === "lesson" && values.Day === friday && (
+        <p>В пятницу занятия заканчиваются не позднее {fridayEnd}.</p>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
