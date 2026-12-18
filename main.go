@@ -1,20 +1,20 @@
 package main
 
 import (
-	"context"
 	"crypto/rand"
 	"database/sql"
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	_ "github.com/lib/pq"
-	"golang.org/x/crypto/bcrypt"
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 	_ "time/tzdata"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 //go:embed schema.sql
@@ -76,9 +76,36 @@ func check(ok bool, msg string) {
 		panic(msg)
 	}
 }
-func id() string                         { return rand.Text() }
-func encode(v any) string                { b, e := json.Marshal(v); must(e); return string(b) }
-func exec(t *sql.Tx, q string, a ...any) { _, e := t.Exec(q, a...); must(e) }
+func id() string          { return rand.Text() }
+func encode(v any) string { b, e := json.Marshal(v); must(e); return string(b) }
+
+// Only the desktop process enables SQLite. Numbered parameters preserve
+// lookup order even when a query uses $2 before $1 or repeats a parameter.
+var localSQLite bool
+var parameter = regexp.MustCompile(`\$([0-9]+)`)
+
+func querySQL(q string) string {
+	if localSQLite {
+		return parameter.ReplaceAllString(q, "?$1")
+	}
+	return q
+}
+
+func queryRow(t *sql.Tx, q string, a ...any) *sql.Row {
+	return t.QueryRow(querySQL(q), a...)
+}
+
+func exec(t *sql.Tx, q string, a ...any) {
+	_, e := t.Exec(querySQL(q), a...)
+	must(e)
+}
+
+func sessionTime(t time.Time) any {
+	if localSQLite {
+		return t.Unix()
+	}
+	return t.UTC()
+}
 func password(p string) string {
 	check(len(p) >= 10 && len(p) <= 72, "Пароль от 10 до 72 байт")
 	h, e := bcrypt.GenerateFromPassword([]byte(p), bcrypt.DefaultCost)
@@ -110,20 +137,28 @@ func initDB() {
 		if os.Getenv("LOAD_DEMO") == "yes" {
 			initDemo(t)
 		} else {
-			var rows map[string]Row
-			must(json.Unmarshal(seed, &rows))
-			for k, v := range rows {
-				exec(t, "insert into catalog values($1,$2,$3)", k, v.Kind, encode(v))
-			}
+			initSeed(t)
 		}
 	}
 	must(t.Commit())
 }
+func initSeed(t *sql.Tx) {
+	var rows map[string]Row
+	must(json.Unmarshal(seed, &rows))
+	for k, v := range rows {
+		exec(t, "insert into catalog values($1,$2,$3)", k, v.Kind, encode(v))
+	}
+}
+
 func load(t *sql.Tx, s *State) {
 	s.Rows = map[string]Row{}
 	s.Weeks = map[string]Week{}
 	s.Done = map[string]Lesson{}
-	for _, q := range []string{"select id,data from catalog where kind <> 'colleges'", "select to_char(week,'YYYY-MM-DD'),data from schedules", "select id,lesson from confirmed"} {
+	weeks := "select to_char(week,'YYYY-MM-DD'),data from schedules"
+	if localSQLite {
+		weeks = "select week,data from schedules"
+	}
+	for _, q := range []string{"select id,data from catalog where kind <> 'colleges'", weeks, "select id,lesson from confirmed"} {
 		r, e := t.Query(q)
 		must(e)
 		defer r.Close()
@@ -181,24 +216,32 @@ func api(w http.ResponseWriter, r *http.Request) {
 	cookie, _ := r.Cookie("college")
 	if a.Action == "login" {
 		var h string
-		e = t.QueryRow("select hash from accounts where login=$1 and active", a.Login).Scan(&h)
+		e = queryRow(t, "select hash from accounts where login=$1 and active", a.Login).Scan(&h)
 		if e != nil || bcrypt.CompareHashAndPassword([]byte(h), []byte(a.Password)) != nil {
 			http.Error(w, "Неверный логин или пароль", 401)
 			return
 		}
 		cookie = &http.Cookie{Name: "college", Value: id(), Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: 28800}
-		exec(t, "delete from sessions where expires<now()")
-		exec(t, "insert into sessions values($1,$2,now()+interval '8 hours')", cookie.Value, a.Login)
+		now := time.Now()
+		exec(t, "delete from sessions where expires<$1", sessionTime(now))
+		exec(t, "insert into sessions values($1,$2,$3)", cookie.Value, a.Login, sessionTime(now.Add(8*time.Hour)))
 		http.SetCookie(w, cookie)
 		a.Action = "read"
 	}
+	if cookie == nil {
+		http.Error(w, "Войдите в систему", 401)
+		return
+	}
 	var s State
 	lock := " for update"
-	if a.Action == "read" {
+	if localSQLite {
+		// Desktop uses one connection; the bridge also serializes calls.
+		lock = ""
+	} else if a.Action == "read" {
 		lock = " for share"
 	}
 	must(t.QueryRow("select n from revision where id=1" + lock).Scan(&s.Rev))
-	if cookie == nil || t.QueryRow("select login,role from sessions join accounts using(login) where active and token=$1 and expires>now()", cookie.Value).Scan(&s.Login, &s.Role) != nil {
+	if queryRow(t, "select login,role from sessions join accounts using(login) where active and token=$1 and expires>$2", cookie.Value, sessionTime(time.Now())).Scan(&s.Login, &s.Role) != nil {
 		http.Error(w, "Войдите в систему", 401)
 		return
 	}
@@ -219,7 +262,7 @@ func api(w http.ResponseWriter, r *http.Request) {
 				exec(t, "insert into accounts values($1,$2,$3,$4) on conflict(login) do update set hash=$2,role=$3,active=$4", a.Login, password(a.Password), a.Role, a.Active)
 			} else {
 				var found bool
-				must(t.QueryRow("select exists(select from accounts where login=$1)", a.Login).Scan(&found))
+				must(queryRow(t, "select exists(select 1 from accounts where login=$1)", a.Login).Scan(&found))
 				check(found, "Задайте пароль")
 				exec(t, "update accounts set role=$2,active=$3 where login=$1", a.Login, a.Role, a.Active)
 			}
@@ -246,32 +289,4 @@ func api(w http.ResponseWriter, r *http.Request) {
 	must(t.Commit())
 	w.Header().Set("Content-Type", "application/json")
 	must(json.NewEncoder(w).Encode(s))
-}
-func main() {
-	var e error
-	db, e = sql.Open("postgres", os.Getenv("DATABASE_URL"))
-	must(e)
-	initDB()
-	m := http.NewServeMux()
-	m.HandleFunc("/api", api)
-	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if db.PingContext(ctx) != nil {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-	})
-	m.Handle("/", http.FileServer(http.Dir("dist")))
-	addr := os.Getenv("ADDR")
-	if addr == "" {
-		addr = "127.0.0.1:8080"
-	}
-	srv := http.Server{Addr: addr, Handler: http.NewCrossOriginProtection().Handler(m), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: 60 * time.Second}
-	log.Print(addr)
-	if os.Getenv("TLS_CERT") != "" {
-		log.Fatal(srv.ListenAndServeTLS(os.Getenv("TLS_CERT"), os.Getenv("TLS_KEY")))
-	}
-	log.Fatal(srv.ListenAndServe())
 }

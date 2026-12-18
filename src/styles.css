@@ -797,3 +797,8 @@ footer {
     border-top: 2pt solid black;
   }
 }
+
+.login input[type="checkbox"] {
+  width: 17px;
+  min-height: 0;
+}
