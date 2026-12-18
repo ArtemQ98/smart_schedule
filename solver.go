@@ -508,23 +508,96 @@ func (e *engine) generate(base []Lesson, groups []string) []Lesson {
 		}
 		earlyPossible = earlyPossible && early
 	}
+	attempt := func(early bool, budget time.Duration) bool {
+		e.earlyOnly, e.expired = early, false
+		e.deadline = time.Now().Add(budget)
+		return e.search(groups)
+	}
+	locked := len(e.lessons)
 	found := false
 	if earlyPossible && hasLate {
-		e.earlyOnly = true
-		e.deadline = time.Now().Add(1500 * time.Millisecond)
-		found = e.search(groups)
+		found = attempt(true, 1500*time.Millisecond)
 	}
 	if !found {
-		e.earlyOnly, e.expired = false, false
-		e.deadline = time.Now().Add(6 * time.Second)
-		found = e.search(groups)
+		found = attempt(false, 6*time.Second)
 		check(!e.expired, "Лимит поиска исчерпан. Попробуйте частичный расчёт или измените ограничения.")
 	}
 	check(found, fmt.Sprintf("Не удалось разместить нагрузку (%d пар групп). Проверьте доступность, аудитории, потоки и дневные лимиты.", total))
+	e.improveFriday(locked, groups)
 	for i := range e.lessons {
 		if e.lessons[i].ID == "" {
 			e.lessons[i].ID = id()
 		}
 	}
 	return e.lessons
+}
+
+// Improve a feasible schedule without changing weekly demand, confirmed
+// lessons, or other groups' bookings in a partial recalculation. A group
+// with an empty Friday needs two moves together: a lone class is not valid.
+func (e *engine) improveFriday(locked int, groups []string) {
+	deadline := time.Now().Add(1500 * time.Millisecond)
+	touches := func(l Lesson, g string) bool {
+		return e.Rows[l.Plan].Group == g || l.Peer != "" && e.Rows[l.Peer].Group == g
+	}
+	take := func(l Lesson) {
+		i := locked + slices.Index(e.lessons[locked:], l)
+		last := len(e.lessons) - 1
+		e.lessons[i], e.lessons[last] = e.lessons[last], e.lessons[i]
+		e.mark(l, -1)
+	}
+	for _, target := range []int{3, 2} {
+		for _, g := range e.rows["groups"] {
+			if time.Now().After(deadline) {
+				return
+			}
+			n := e.daily[e.days[4]+g]
+			if n >= target || len(groups) > 0 && !slices.Contains(groups, g) {
+				continue
+			}
+			groupDeadline := time.Now().Add(25 * time.Millisecond)
+			var candidates []Lesson
+			for _, l := range e.lessons[locked:] {
+				if l.Day == 4 || !touches(l, g) {
+					continue
+				}
+				for _, c := range e.cache[demand{l.Plan, l.Format}] {
+					if c.Day == 4 && c.Peer == l.Peer {
+						candidates = append(candidates, l)
+						break
+					}
+				}
+			}
+			// A move changes only when and where a lesson takes place.
+			var move func(start, todo int) bool
+			move = func(start, todo int) bool {
+				if todo == 0 {
+					return e.minimum(groups) == ""
+				}
+				for i := start; i <= len(candidates)-todo; i++ {
+					if time.Now().After(groupDeadline) || time.Now().After(deadline) {
+						return false
+					}
+					old := candidates[i]
+					take(old)
+					for _, c := range e.cache[demand{old.Plan, old.Format}] {
+						if c.Day != 4 || c.Peer != old.Peer || e.valid(c.Lesson) != "" {
+							continue
+						}
+						l := c.Lesson
+						l.ID = old.ID
+						e.mark(l, 1)
+						if move(i+1, todo-1) {
+							return true
+						}
+						// Deeper calls may reorder the movable suffix.
+						take(l)
+					}
+					e.mark(old, 1)
+				}
+				return false
+			}
+			move(0, target-n)
+		}
+	}
 }
