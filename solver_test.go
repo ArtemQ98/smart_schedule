@@ -35,3 +35,31 @@ func TestGeneratePrefersEndBy1550(t *testing.T) {
 		})
 	}
 }
+
+func TestGenerateDistributesFridayAcrossGroups(t *testing.T) {
+	s := fixture()
+	for _, g := range []string{"A", "B", "C"} {
+		s.Rows["t"+g] = Row{Kind: "teachers", Category: "Штатный"}
+		s.Rows["r"+g] = Row{Kind: "rooms", Size: 30}
+		delete(s.Rows, "p"+g)
+		for _, subject := range []string{"s1", "s2", "s3"} {
+			s.Rows[subject] = Row{Kind: "subjects", Mode: single}
+			s.Rows[g+subject] = Row{Kind: "plans", Term: "term", Teacher: "t" + g, Subject: subject, Hours: 4, Group: g}
+		}
+	}
+	e := s.newEngine(mondayTest, false)
+	ls := e.generate(nil, nil)
+	if len(ls) != 18 {
+		t.Fatalf("got %d lessons, want 18", len(ls))
+	}
+	for _, g := range []string{"A", "B", "C"} {
+		if n := e.daily[day(mondayTest, 4)+g]; n != 3 {
+			t.Errorf("group %s has %d Friday periods, want 3", g, n)
+		}
+	}
+	for _, l := range ls {
+		if l.Day == 4 && l.Slot > 3 || e.lateSlots[l.Slot] {
+			t.Fatalf("lesson exceeds end-of-day limit: %+v", l)
+		}
+	}
+}
